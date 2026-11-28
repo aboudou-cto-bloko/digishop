@@ -15,7 +15,7 @@ import { SASPAY_API_URL, buildAuthHeaders, fetchWithTimeout, readJson } from "./
  *    pour ne plus le proposer ni l'essayer, et on bascule sur SasPay.
  *  - Santé : si un moyen enchaîne les erreurs de passerelle sans aucun succès, il est mis de côté au profit de l'autre prestataire.
  *
- * Ordre de préférence : Moneroo d'abord (frais plus bas pour l'acheteur), SasPay en repli.
+ * Ordre de préférence : SasPay d'abord dans tous les pays, Moneroo en repli (moyen inconnu de SasPay ou SasPay en panne).
  */
 
 export type Provider = "moneroo" | "saspay";
@@ -129,16 +129,20 @@ async function providersFor(ctx: QueryCtx, country: string | undefined, code: st
   const out: Candidate[] = [];
   const methods = await ctx.db.query("monerooMethods").withIndex("by_kind", (q) => q.eq("kind", "payment")).collect();
   const m = code ? methods.find((x) => x.code === code && x.enabled) : undefined;
+  // SasPay d'abord, quel que soit le pays (Côte d'Ivoire comprise) ; Moneroo seulement si SasPay ne sait pas encaisser ce moyen
+  const nets = country ? await ctx.db.query("saspayNetworks").withIndex("by_country", (q) => q.eq("country", country)).collect() : [];
+  // La page de paiement SasPay laisse l'acheteur choisir son réseau : un Mobile Money du pays suffit, même si Moneroo
+  // le nomme autrement (ex. Côte d'Ivoire). Carte et crypto restent sur un code exact.
+  const mobile = !code || !/^(card|crypto)/.test(code);
+  const net = nets.find((n) => n.active && (!code || n.code === code)) ?? (mobile ? nets.find((n) => n.active) : undefined);
+  if (net && !(code && (await probeDisabled(ctx, "saspay", code, now)))) {
+    out.push({ provider: "saspay", healthy: !code || !(await degraded(ctx, "saspay", code, now)) });
+  }
   const monerooKnows = code ? Boolean(m && (!country || m.countries.length === 0 || m.countries.includes(country))) : true;
   if (monerooKnows && !(code && (await probeDisabled(ctx, "moneroo", code, now)))) {
     out.push({ provider: "moneroo", healthy: !code || !(await degraded(ctx, "moneroo", code, now)) });
   }
-  const nets = country ? await ctx.db.query("saspayNetworks").withIndex("by_country", (q) => q.eq("country", country)).collect() : [];
-  const net = nets.find((n) => n.active && (!code || n.code === code));
-  if (net && !(code && (await probeDisabled(ctx, "saspay", code, now)))) {
-    out.push({ provider: "saspay", healthy: !code || !(await degraded(ctx, "saspay", code, now)) });
-  }
-  // Un prestataire en bonne santé passe devant ; à santé égale, l'ordre d'origine (Moneroo, puis SasPay) est conservé
+  // Un prestataire en bonne santé passe devant ; à santé égale, l'ordre d'origine (SasPay, puis Moneroo) est conservé
   return out.sort((a, b) => Number(b.healthy) - Number(a.healthy));
 }
 
