@@ -283,6 +283,7 @@ async function payoutQueue(ctx: QueryCtx, stores: Doc<"stores">[], ownerOf: Map<
     msisdn: p.msisdn,
     country: p.country ?? null,
     reference: p.reference ?? null,
+    fees: p.fees ?? 0,
     reason: p.failureReason ?? null,
     storeName: storeById.get(p.storeId)?.name ?? "Boutique supprimée",
     ownerEmail: ownerOf.get(p.storeId)?.email ?? null,

@@ -356,12 +356,14 @@ export const payoutRequested = internalAction({
       [
         ["Boutique", d.storeName],
         ["Compte", d.ownerEmail ?? "—"],
-        ["Montant", money(d.amount, d.currency)],
+        ["À envoyer (reçu par le vendeur)", money(d.amount, d.currency)],
+        ["Frais SasPay prévus", money(d.fees, d.currency)],
+        ["Déduit du solde", money(d.amount + d.fees, d.currency)],
         ["Vers", `${d.label} (${d.method})`],
         ["Numéro", `+${d.msisdn}`],
         ["Pays", d.country ?? "—"],
       ],
-      "Envoie le paiement depuis SasPay, puis marque la demande comme payée (ou refusée) dans Plateforme.",
+      "Envoie exactement le montant « À envoyer » depuis SasPay (les frais sont déjà prévus sur le solde du vendeur), puis marque la demande comme payée (ou refusée) dans Plateforme.",
       site ? { href: `${site}/admin/plateforme#retraits`, label: "Traiter la demande" } : undefined,
     );
     for (const addr of to) {

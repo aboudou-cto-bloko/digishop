@@ -4,6 +4,7 @@ import type { FunctionReturnType } from "convex/server";
 import { useDeferredValue, useMemo, useState } from "react";
 import { Loader2, Lock, Phone, Plus, Trash2, Wallet } from "lucide-react";
 import { toast } from "sonner";
+import { maxNet, payoutFees } from "../../../../convex/lib/payout_fees";
 import { api } from "../../../../convex/_generated/api";
 import { DetailSheet } from "@/components/admin/detail-sheet";
 import { FilterPills, Money, SearchInput, StatusBadge, type SaleStatus } from "@/components/admin/ui";
@@ -11,7 +12,6 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useHideAmounts } from "@/hooks/use-hide-amounts";
 import { errorMessage, fmtDate } from "@/lib/format";
 import { countryName, flagUrl, formatMoney } from "@/lib/geo";
-import { cn } from "@/lib/utils";
 import { useStoreQuery, useStoreAction } from "@/hooks/use-current-store";
 
 type Overview = FunctionReturnType<typeof api.payouts.overview>;
@@ -86,17 +86,14 @@ export default function RevenuePage() {
         <div className="mt-4 rounded-2xl bg-surface p-4">
           <p className="text-sm font-semibold">Solde disponible estimé</p>
           <div className="mt-2 flex flex-wrap gap-2">
-            {data.balances.every((b) => b.available <= 0) && <span className="text-sm text-muted-foreground">Rien à retirer pour l&apos;instant.</span>}
-            {data.balances
-              .filter((b) => b.available > 0)
-              .map((b) => (
-                <span key={b.currency} className="inline-flex h-10 items-center gap-2 rounded-xl bg-card px-3 font-bold">
-                  {money(b.available, b.currency)}
-                </span>
-              ))}
+            {data.xofAvailable <= 0 ? (
+              <span className="text-sm text-muted-foreground">Rien à retirer pour l&apos;instant.</span>
+            ) : (
+              <span className="inline-flex h-10 items-center gap-2 rounded-xl bg-card px-3 font-bold">{money(data.xofAvailable, "XOF")}</span>
+            )}
           </div>
           <p className="mt-2 text-xs text-muted-foreground">
-            Ventes encaissées de cette boutique, moins les frais et les retraits (payés ou en attente). Chaque demande de retrait est vérifiée puis payée par l&apos;équipe Chairow sur ton numéro Mobile Money.
+            Ventes encaissées de cette boutique (toutes devises converties en F CFA), moins les frais et les retraits payés ou en attente. Les frais de retrait SasPay sont affichés avant chaque demande : tu reçois exactement le montant demandé.
           </p>
         </div>
 
@@ -204,23 +201,24 @@ function PasswordField({ value, onChange }: { value: string; onChange: (v: strin
 }
 
 /**
- * Demande de retrait : l'argent n'est pas envoyé automatiquement. L'équipe Chairow reçoit la demande,
- * paie à la main sur SasPay, puis la marque « payée » (ou « refusée », le montant redevient disponible).
+ * Demande de retrait en F CFA : le vendeur choisit ce qu'il veut RECEVOIR ; les frais SasPay prévus
+ * (réseau + transfert entre wallets) sont retenus en plus sur son solde. L'équipe Chairow paie à la main.
  */
 function WithdrawForm({ data, onDone, onManage }: { data: Overview; onDone: () => void; onManage: () => void }) {
   const request = useStoreAction(api.payouts.request);
-  const balances = data.balances.filter((b) => b.available > 0);
-  const [currency, setCurrency] = useState(balances[0]?.currency ?? "XOF");
-  const bal = balances.find((b) => b.currency === currency);
+  const balance = data.xofAvailable;
   const [destId, setDestId] = useState(data.destinations[0]?.id ?? "");
-  const [amount, setAmount] = useState(() => (bal ? String(bal.currency === "XOF" ? Math.floor(bal.available) : bal.available) : ""));
+  const dest = data.destinations.find((d) => d.id === destId);
+  const max = dest ? maxNet(dest.method, balance) : 0;
+  const [amount, setAmount] = useState(() => String(data.destinations[0] ? maxNet(data.destinations[0].method, balance) : ""));
   const [password, setPassword] = useState("");
   const [pending, setPending] = useState(false);
-  const value = Number(amount.replace(",", ".")) || 0;
-  const tooMuch = bal ? value > bal.available : true;
-  const tooLow = currency === "XOF" && value > 0 && value < 500;
+  const value = Math.floor(Number(amount.replace(/\s/g, "")) || 0);
+  const fees = dest ? payoutFees(dest.method, value) : 0;
+  const tooMuch = value > max;
+  const tooLow = value > 0 && value < 500;
 
-  if (balances.length === 0) {
+  if (balance <= 0) {
     return (
       <div className="space-y-3 pr-12 pt-2">
         <h2 className="text-xl font-bold">Effectuer un retrait</h2>
@@ -232,7 +230,7 @@ function WithdrawForm({ data, onDone, onManage }: { data: Overview; onDone: () =
   const submit = async () => {
     setPending(true);
     try {
-      await request({ password, destinationId: destId, amount: value, currency });
+      await request({ password, destinationId: destId, amount: value, currency: "XOF" });
       toast.success("Demande envoyée : l'équipe Chairow va traiter ton retrait. Tu seras prévenu par email.");
       onDone();
     } catch (e) {
@@ -249,33 +247,31 @@ function WithdrawForm({ data, onDone, onManage }: { data: Overview; onDone: () =
         <p className="mt-1 text-sm text-muted-foreground">Ta demande est envoyée à l&apos;équipe Chairow, qui paie sur ton numéro Mobile Money. Tu reçois un email dès qu&apos;elle est traitée.</p>
       </div>
 
-      {balances.length > 1 && (
-        <div className="flex flex-wrap gap-2">
-          {balances.map((b) => (
-            <button
-              key={b.currency}
-              type="button"
-              onClick={() => {
-                setCurrency(b.currency);
-                setAmount(String(b.currency === "XOF" ? Math.floor(b.available) : b.available));
-              }}
-              className={cn("h-11 rounded-xl px-4 font-semibold", b.currency === currency ? "bg-foreground text-background" : "bg-surface")}
-            >
-              {formatMoney(b.available, b.currency)}
-            </button>
-          ))}
-        </div>
-      )}
+      <div className="rounded-2xl bg-surface p-4">
+        <p className="text-sm font-semibold text-muted-foreground">Solde disponible</p>
+        <p className="mt-0.5 text-2xl font-bold">{formatMoney(balance, "XOF")}</p>
+        {data.balances.filter((b) => b.available > 0 && b.currency !== "XOF").length > 0 && (
+          <p className="mt-1 text-xs text-muted-foreground">Toutes tes devises converties en F CFA au taux du jour.</p>
+        )}
+      </div>
 
       {data.destinations.length === 0 ? (
         <button type="button" onClick={onManage} className="inline-flex h-12 items-center gap-2 rounded-xl bg-surface px-4 font-semibold">
           <Plus className="size-4" /> Ajouter un numéro de retrait
         </button>
       ) : (
-        <div className="space-y-2">
+        <div className="space-y-3">
           <label className="block space-y-2">
             <span className="text-sm font-semibold">Vers</span>
-            <select value={destId} onChange={(e) => setDestId(e.target.value)} className="h-12 w-full rounded-xl border border-border bg-card px-3 text-base">
+            <select
+              value={destId}
+              onChange={(e) => {
+                setDestId(e.target.value);
+                const d = data.destinations.find((x) => x.id === e.target.value);
+                if (d) setAmount(String(maxNet(d.method, balance)));
+              }}
+              className="h-12 w-full rounded-xl border border-border bg-card px-3 text-base"
+            >
               {data.destinations.map((d) => (
                 <option key={d.id} value={d.id}>
                   {d.label} · {mask(d.msisdn)}
@@ -284,16 +280,36 @@ function WithdrawForm({ data, onDone, onManage }: { data: Overview; onDone: () =
             </select>
           </label>
           <label className="block space-y-2">
-            <span className="text-sm font-semibold">Montant ({currency === "XOF" ? "F CFA" : currency})</span>
-            <input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.,]/g, ""))} className="h-12 w-full rounded-xl border border-border px-3 text-lg font-bold" />
+            <span className="text-sm font-semibold">Montant que tu veux recevoir (F CFA)</span>
+            <input inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d]/g, ""))} className="h-12 w-full rounded-xl border border-border px-3 text-lg font-bold" />
           </label>
-          <p className="text-xs text-muted-foreground">
-            Disponible : {bal ? formatMoney(bal.available, bal.currency) : "—"}.{" "}
+          <p className="text-sm">
+            Tu peux recevoir jusqu&apos;à <span className="font-bold">{formatMoney(max, "XOF")}</span> sur ce numéro.{" "}
+            <button type="button" onClick={() => setAmount(String(max))} className="font-semibold underline underline-offset-2">
+              Tout retirer
+            </button>{" "}
+            ·{" "}
             <button type="button" onClick={onManage} className="font-semibold underline underline-offset-2">
               Gérer mes numéros
             </button>
           </p>
-          {(tooMuch || tooLow) && value > 0 && <p className="text-sm text-destructive">{tooMuch ? "Supérieur à ton solde disponible." : "Minimum 500 F CFA."}</p>}
+          {value > 0 && !tooMuch && !tooLow && (
+            <div className="space-y-1 rounded-2xl border border-border p-4 text-sm">
+              <div className="flex justify-between gap-3">
+                <span>Tu reçois sur ton numéro</span>
+                <span className="font-bold">{formatMoney(value, "XOF")}</span>
+              </div>
+              <div className="flex justify-between gap-3 text-muted-foreground">
+                <span>Frais de retrait (SasPay)</span>
+                <span>{formatMoney(fees, "XOF")}</span>
+              </div>
+              <div className="flex justify-between gap-3 border-t border-border pt-1">
+                <span>Retiré de ton solde</span>
+                <span className="font-semibold">{formatMoney(value + fees, "XOF")}</span>
+              </div>
+            </div>
+          )}
+          {(tooMuch || tooLow) && <p className="text-sm text-destructive">{tooMuch ? `Maximum ${formatMoney(max, "XOF")} sur ce numéro (frais compris).` : "Minimum 500 F CFA."}</p>}
         </div>
       )}
 

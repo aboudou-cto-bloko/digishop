@@ -26,6 +26,7 @@ import type * as lib_brand from "../lib/brand.js";
 import type * as lib_centroids from "../lib/centroids.js";
 import type * as lib_fx from "../lib/fx.js";
 import type * as lib_legal_templates from "../lib/legal_templates.js";
+import type * as lib_payout_fees from "../lib/payout_fees.js";
 import type * as lib_preview from "../lib/preview.js";
 import type * as lib_pricing from "../lib/pricing.js";
 import type * as lib_sign from "../lib/sign.js";
@@ -86,6 +87,7 @@ declare const fullApi: ApiFromModules<{
   "lib/centroids": typeof lib_centroids;
   "lib/fx": typeof lib_fx;
   "lib/legal_templates": typeof lib_legal_templates;
+  "lib/payout_fees": typeof lib_payout_fees;
   "lib/preview": typeof lib_preview;
   "lib/pricing": typeof lib_pricing;
   "lib/sign": typeof lib_sign;

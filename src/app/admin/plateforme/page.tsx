@@ -267,6 +267,7 @@ type PayoutRowP = {
   msisdn: string;
   country: string | null;
   reference: string | null;
+  fees: number;
   reason: string | null;
   storeName: string;
   ownerEmail: string | null;
@@ -304,14 +305,15 @@ function Payouts({ rows }: { rows: PayoutRowP[] }) {
   return (
     <section id="retraits" className={cn("scroll-mt-24 rounded-3xl p-5 sm:p-6", todo.length ? "bg-[#fef3c7]/60" : "border border-border")}>
       <h2 className="text-lg font-semibold">Retraits à payer ({todo.length})</h2>
-      <p className="mt-1 text-sm text-muted-foreground">Envoie le montant depuis SasPay sur le numéro indiqué, puis marque la demande payée : le vendeur reçoit un email.</p>
+      <p className="mt-1 text-sm text-muted-foreground">Envoie exactement le montant « À envoyer » depuis SasPay sur le numéro indiqué (les frais sont déjà retenus sur le solde du vendeur), puis marque la demande payée : le vendeur reçoit un email.</p>
       {todo.length > 0 && (
         <ul className="mt-3 divide-y divide-border/70">
           {todo.map((r) => (
             <li key={r.id} className="py-3">
               <div className="flex flex-wrap items-start gap-3">
                 <div className="min-w-0 flex-1">
-                  <p className="text-lg font-bold">{fmtMoney(r.amount, r.currency)}</p>
+                  <p className="text-lg font-bold">À envoyer : {fmtMoney(r.amount, r.currency)}</p>
+                  <p className="text-xs text-muted-foreground">Frais SasPay prévus : {fmtMoney(r.fees, r.currency)} (déjà retenus sur le solde du vendeur)</p>
                   <p className="text-sm">
                     <span className="font-semibold">{r.storeName}</span>
                     {r.ownerEmail ? ` · ${r.ownerEmail}` : ""}

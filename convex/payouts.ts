@@ -7,6 +7,7 @@ import { ConvexError, v } from "convex/values";
 import { parsePhoneNumberFromString } from "libphonenumber-js";
 import type { Doc, Id } from "./_generated/dataModel";
 import { requireStore } from "./lib/auth";
+import { maxNet, payoutFees } from "./lib/payout_fees";
 import { ensureSettings, loadSettings } from "./settings";
 import { MONEROO_API_URL, buildAuthHeaders, describeFetchError, fetchWithTimeout, readJson, str } from "./payments/moneroo_client";
 import {
@@ -87,8 +88,9 @@ export async function balances(ctx: QueryCtx, storeId: Id<"stores">): Promise<Bu
   }
   for (const p of payouts) {
     const r = row(p.currency ?? "XOF", p.country ?? countryOfMethod(p.method, payout));
-    if (p.status === "success") r.paidOut += p.amount;
-    else if (IN_FLIGHT.has(p.status)) r.pending += p.amount;
+    const debit = p.amount + (p.fees ?? 0);
+    if (p.status === "success") r.paidOut += debit;
+    else if (IN_FLIGHT.has(p.status)) r.pending += debit;
   }
   return [...by.values()]
     .map((r) => ({ ...r, available: Math.max(0, Math.floor((r.earned - r.paidOut - r.pending) * 100) / 100) }))
@@ -108,6 +110,17 @@ export function currencyTotals(buckets: Bucket[]) {
     by.set(b.currency, t);
   }
   return [...by.values()].sort((a, b) => b.available - a.available);
+}
+
+/** Solde total disponible ramené en F CFA (toutes devises converties au taux du jour). */
+export async function xofBalance(ctx: QueryCtx, storeId: Id<"stores">): Promise<number> {
+  const fx = await ctx.db.query("fxRates").first();
+  let total = 0;
+  for (const t of currencyTotals(await balances(ctx, storeId))) {
+    if (t.currency === "XOF" || t.currency === "XAF") total += t.available;
+    else if (fx?.rates[t.currency]) total += t.available / fx.rates[t.currency];
+  }
+  return Math.max(0, Math.floor(total));
 }
 
 export const overview = query({
@@ -146,6 +159,8 @@ export const overview = query({
       totalFees: paid.reduce((a, s) => a + (s.fees ?? 0), 0),
       byCountry: [...countries.values()].sort((a, b) => b.revenue - a.revenue),
       destinations: settings?.payoutDestinations ?? [],
+      // Retrait unique en F CFA : solde total converti, et ce que chaque numéro peut recevoir net de frais
+      xofAvailable: await xofBalance(ctx, storeId),
       payouts: list,
       // Méthodes de retrait utilisables : uniquement celles qui demandent un numéro (msisdn)
       payoutMethods: methods
@@ -238,15 +253,16 @@ export const create = internalMutation({
     const country = cmNetwork?.country ?? countryOfMethod(method.code, payoutMethods);
     if (!country) throw new ConvexError(`${method.name} : pays du moyen de retrait introuvable.`);
 
-    // Retrait traité à la main sur SasPay : le solde est contrôlé par devise (il tient déjà compte des
-    // demandes en attente) ; l'équipe convertit si le numéro est dans un pays d'une autre devise.
-    const available = currencyTotals(await balances(ctx, storeId)).find((b) => b.currency === currency)?.available ?? 0;
-    const fx = await ctx.db.query("fxRates").first();
-    const min = currency === "XOF" ? MIN_XOF : Math.ceil(MIN_XOF * (fx?.rates[currency] ?? 0) * 100) / 100;
-    if (amount < min) throw new ConvexError(`Montant minimum : ${min} ${currency}.`);
-    if (amount > available) throw new ConvexError(`Montant supérieur à ton solde disponible (${available} ${currency}).`);
-    if (currency === "XOF" && !Number.isInteger(amount)) throw new ConvexError("Montant en F CFA sans décimales.");
-
+    // Retrait traité à la main sur SasPay, toujours en F CFA : le vendeur reçoit EXACTEMENT `amount`,
+    // les frais SasPay prévus (réseau + transfert entre wallets) sont déduits du solde en plus.
+    if (currency !== "XOF") throw new ConvexError("Les retraits se font en F CFA.");
+    if (!Number.isInteger(amount)) throw new ConvexError("Montant en F CFA sans décimales.");
+    if (amount < MIN_XOF) throw new ConvexError(`Montant minimum : ${MIN_XOF} F CFA.`);
+    const available = await xofBalance(ctx, storeId);
+    const fees = payoutFees(dest.method, amount);
+    if (amount + fees > available) {
+      throw new ConvexError(`Avec les frais (${fees} F CFA), tu peux recevoir au plus ${maxNet(dest.method, available)} F CFA sur ce numéro.`);
+    }
     return await ctx.db.insert("payouts", {
       storeId,
       amount,
@@ -257,6 +273,7 @@ export const create = internalMutation({
       label: dest.label,
       status: "pending",
       provider: "manual",
+      fees,
     });
   },
 });
@@ -441,6 +458,7 @@ export const forEmail = internalQuery({
       status: p.status,
       reason: p.failureReason ?? null,
       reference: p.reference ?? null,
+      fees: p.fees ?? 0,
       storeName: store?.name ?? "Boutique",
       storeSlug: store?.slug ?? "",
       ownerEmail: owner?.email ?? null,

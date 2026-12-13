@@ -471,6 +471,7 @@ export default defineSchema({
     // manual = demande traitée à la main par un super-administrateur sur SasPay (fonctionnement actuel)
     provider: v.optional(v.union(v.literal("moneroo"), v.literal("saspay"), v.literal("manual"))),
     reference: v.optional(v.string()), // référence de la transaction SasPay saisie au traitement
+    fees: v.optional(v.number()), // frais SasPay prévus (F CFA), déduits du solde en plus du montant reçu
     processedBy: v.optional(v.id("users")),
     monerooPayoutId: v.optional(v.string()),
     saspayPayoutId: v.optional(v.string()),
