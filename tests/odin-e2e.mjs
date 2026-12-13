@@ -197,7 +197,12 @@ ok(paidLater.saleId === leads[0]?._id && after.length === 1 && !after[0].lead, "
 // ── Abandon → webhook ──
 const pending2 = run("sales:createPending", { productId: pid, name: "Koffi Test", email: "koffi@example.com", phone: "+22962000000", context: {} });
 run("sales:markAbandonedIfPending", { saleId: pending2.saleId });
-ok(Boolean(await waitFor("sale.abandoned")), "webhook sale.abandoned reçu (relance)");
+const abandonedHook = await waitFor("sale.abandoned");
+ok(Boolean(abandonedHook), "webhook sale.abandoned reçu (relance)", {
+  sale: table("sales").find((x) => x._id === pending2.saleId)?.status,
+  hooks: table("webhooks").map((w) => ({ active: w.active, last: w.lastStatus, failures: w.failures })),
+  received: received.map((r) => r.event),
+});
 
 // ── Remboursement par l'API ──
 const refund = await api("POST", `sales/${pending.saleId}/refund`, { reason: "test" });
