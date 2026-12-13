@@ -84,6 +84,7 @@ async function publicShape(ctx: QueryCtx, p: Doc<"products"> & { coverUrl: strin
     orderBump,
     countries: p.countries ?? [],
     cta: p.cta ?? null,
+    category: p.category ?? null,
     seoTitle: p.seoTitle,
     seoDescription: p.seoDescription,
     updatedAt: p.updatedAt,
@@ -101,6 +102,19 @@ export const listPublished = query({
       .order("desc")
       .collect();
     return Promise.all(rows.map(async (p) => publicShape(ctx, await withCover(ctx, p))));
+  },
+});
+
+/** Catégories déjà utilisées dans la boutique (suggestions dans l'éditeur de produit). */
+export const categories = query({
+  args: { storeId: v.id("stores") },
+  handler: async (ctx, { storeId }) => {
+    await requireStore(ctx, storeId);
+    const rows = await ctx.db
+      .query("products")
+      .withIndex("by_store_status", (q) => q.eq("storeId", storeId))
+      .collect();
+    return [...new Set(rows.map((p) => p.category).filter((c): c is string => Boolean(c)))].sort((a, b) => a.localeCompare(b, "fr"));
   },
 });
 
@@ -217,6 +231,7 @@ export const productUpdateFields = {
     previewPages: v.optional(v.number()),
     stockLimit: v.optional(v.union(v.number(), v.null())),
     cta: v.optional(v.string()),
+    category: v.optional(v.string()),
 };
 export type ProductUpdateArgs = ObjectType<typeof productUpdateFields>;
 
@@ -244,6 +259,7 @@ export async function applyProductUpdate(ctx: MutationCtx, storeId: Id<"stores">
     if (args.title !== undefined) patch.title = args.title.trim() || p.title;
     if (args.slug !== undefined) patch.slug = await uniqueSlug(ctx, storeId, args.slug, id);
     if (args.tagline !== undefined) patch.tagline = args.tagline.trim() || undefined;
+    if (args.category !== undefined) patch.category = args.category.trim().replace(/\s+/g, " ").slice(0, 40) || undefined;
     if (args.description !== undefined) patch.description = args.description;
     if (args.price !== undefined) patch.price = args.price;
     if (args.compareAtPrice !== undefined) patch.compareAtPrice = args.compareAtPrice ?? undefined;

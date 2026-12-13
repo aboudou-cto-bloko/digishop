@@ -31,6 +31,10 @@ export function Cover({ src, alt = "", priority, className }: { src: string | nu
   );
 }
 
+export function NoMatch() {
+  return <div className="rounded-3xl bg-card p-10 text-center text-muted-foreground">Aucun produit ne correspond à ta recherche.</div>;
+}
+
 export function EmptyStore() {
   return <div className="rounded-3xl bg-card p-10 text-center text-muted-foreground">La boutique ouvre très bientôt.</div>;
 }

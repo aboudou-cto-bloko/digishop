@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { FunctionReturnType } from "convex/server";
 import type { api } from "../../../convex/_generated/api";
 
@@ -14,4 +15,8 @@ export type LayoutProps = {
   preview?: boolean;
   /** Préfixe des liens (« /apercu » dans l'aperçu) */
   base?: string;
+  /** Barre de recherche / catégories, affichée au-dessus de la liste */
+  toolbar?: ReactNode;
+  /** Produits listés après recherche / filtre (sinon : tous) */
+  listed?: PublicProduct[];
 };

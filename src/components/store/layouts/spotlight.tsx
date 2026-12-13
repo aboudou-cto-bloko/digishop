@@ -1,10 +1,10 @@
 import { Download, ShieldCheck, Zap } from "lucide-react";
 import { Price } from "../price";
 import type { LayoutProps } from "../types";
-import { Cover, EmptyStore, StoreLink } from "./shared";
+import { Cover, EmptyStore, NoMatch, StoreLink } from "./shared";
 
 /** Layout « Produit vedette » : la page d'accueil vend un seul produit, idéal pour un vendeur mono-produit. */
-export function SpotlightLayout({ settings, theme, products, now, preview, base }: LayoutProps) {
+export function SpotlightLayout({ settings, theme, products, now, preview, base, toolbar, listed }: LayoutProps) {
   const featured = products.find((p) => p._id === theme.featuredProductId) ?? products[0];
   if (!featured) {
     return (
@@ -13,7 +13,8 @@ export function SpotlightLayout({ settings, theme, products, now, preview, base 
       </main>
     );
   }
-  const others = products.filter((p) => p._id !== featured._id);
+  const others = (listed ?? products).filter((p) => p._id !== featured._id);
+  const hasOthers = products.some((p) => p._id !== featured._id);
   return (
     <main className="mx-auto max-w-6xl px-4">
       <section className="grid items-center gap-8 py-8 sm:py-14 lg:grid-cols-2 lg:gap-14">
@@ -55,9 +56,11 @@ export function SpotlightLayout({ settings, theme, products, now, preview, base 
         </div>
       </section>
 
-      {others.length > 0 && (
+      {hasOthers && (
         <section className="mt-6 border-t border-border pt-10">
           <h2 className="mb-5 text-xl font-bold">Autres produits</h2>
+          {toolbar}
+          {others.length === 0 && <NoMatch />}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
             {others.map((p) => (
               <StoreLink key={p._id} href={`/p/${p.slug}`} preview={preview} base={base} className="overflow-hidden rounded-2xl bg-card">

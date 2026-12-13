@@ -13,6 +13,7 @@ import TestEmail from "../../emails/test-email";
 import AdminInviteEmail from "../../emails/admin-invite";
 import { BRAND } from "../lib/brand";
 import { superAdminEmails } from "../lib/auth";
+import { purchasesLink as buildPurchasesLink } from "../lib/purchases_link";
 import RecoveryEmail, { fillTemplate } from "../../emails/recovery";
 import { dateTime, fcfa } from "../../emails/components/theme";
 import type { Doc } from "../_generated/dataModel";
@@ -397,5 +398,23 @@ export const payoutDecision = internalAction({
     );
     const res = await deliver({ to, subject: paid ? `Retrait envoyé · ${money(d.amount, d.currency)}` : `Retrait refusé · ${money(d.amount, d.currency)}`, ...body, fromName: BRAND.name });
     if (!res.ok) console.error("[retrait] email vendeur", res.error);
+  },
+});
+
+/** Lien « Mes achats » envoyé à l'acheteur qui l'a demandé sur la boutique. */
+export const purchasesLink = internalAction({
+  args: { storeId: v.id("stores"), email: v.string() },
+  handler: async (ctx, { storeId, email }) => {
+    const d = await ctx.runQuery(internal.purchases.linkData, { storeId, email });
+    if (!d) return;
+    const link = await buildPurchasesLink(d.url, storeId, email);
+    const body = simpleMail(
+      "Tes achats",
+      [["Boutique", d.storeName]],
+      `${d.name ? `Bonjour ${d.name.split(" ")[0]}, v` : "V"}oici le lien pour retrouver tous tes achats et les télécharger à nouveau. Il est valable 7 jours.`,
+      { href: link, label: "Voir mes achats" },
+    );
+    const res = await deliver({ to: email, subject: `Tes achats · ${d.storeName}`, ...body, fromName: d.storeName, replyTo: d.replyTo ?? undefined });
+    if (!res.ok) console.error("[mes achats] email", res.error);
   },
 });
