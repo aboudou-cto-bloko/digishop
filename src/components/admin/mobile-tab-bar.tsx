@@ -48,7 +48,9 @@ export function MobileTabBar({ pathname }: { pathname: string }) {
 
   if (!mounted) return null;
 
-  const tabs = [NAV[0], NAV[1], NAV[5], { href: "/admin/plus", label: "Plus", icon: Ellipsis }];
+  // Onglets choisis par adresse (pas par position : ajouter une entrée au menu ne doit rien déplacer)
+  const tab = (href: string) => NAV.find((n) => n.href === href)!;
+  const tabs = [tab("/admin"), tab("/admin/ventes"), tab("/admin/analytiques"), { href: "/admin/plus", label: "Plus", icon: Ellipsis }];
 
   return createPortal(
     <nav
