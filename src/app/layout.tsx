@@ -15,6 +15,9 @@ export const metadata: Metadata = {
   title: { default: "Boutique", template: "%s" },
   description: "Produits digitaux",
   formatDetection: { telephone: false },
+  // Icône Chairow par défaut. Déclarée ici (et non en fichier app/icon.png, prioritaire sur tout) :
+  // une boutique qui a sa photo la remplace dans son propre layout.
+  icons: { icon: "/brand/favicon.png", apple: "/brand/apple-icon.png" },
 };
 
 export const viewport: Viewport = {

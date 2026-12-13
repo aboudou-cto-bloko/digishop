@@ -12,6 +12,7 @@ import SellerSaleEmail, { sellerSaleSubject } from "../../emails/seller-sale";
 import TestEmail from "../../emails/test-email";
 import AdminInviteEmail from "../../emails/admin-invite";
 import { BRAND } from "../lib/brand";
+import { superAdminEmails } from "../lib/auth";
 import RecoveryEmail, { fillTemplate } from "../../emails/recovery";
 import { dateTime, fcfa } from "../../emails/components/theme";
 import type { Doc } from "../_generated/dataModel";
@@ -323,5 +324,78 @@ export const adminInvite = internalAction({
     const body = await renderBoth(createElement(AdminInviteEmail, { store, email: to, tempPassword, invitedBy, loginUrl: `${site}/login` }));
     const res = await deliver({ to, subject: `Ton accès administrateur ${BRAND.name}`, ...body, fromName: BRAND.name });
     return res.ok;
+  },
+});
+
+// ── Retraits traités à la main (SasPay) ─────────────────────────────────
+
+const escHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const money = (n: number, c: string) => `${new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 2 }).format(n)} ${c === "XOF" ? "F CFA" : c}`;
+
+function simpleMail(title: string, lines: [string, string][], intro: string, cta?: { href: string; label: string }) {
+  const rows = lines.map(([k, val]) => `<tr><td style="padding:6px 12px 6px 0;color:#6b6b6b">${escHtml(k)}</td><td style="padding:6px 0;font-weight:600">${escHtml(val)}</td></tr>`).join("");
+  const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;color:#141414;max-width:520px;margin:0 auto;padding:24px">
+<h1 style="font-size:22px;margin:0 0 8px">${escHtml(title)}</h1><p style="margin:0 0 16px;color:#444">${escHtml(intro)}</p>
+<table style="border-collapse:collapse">${rows}</table>
+${cta ? `<p style="margin:24px 0 0"><a href="${escHtml(cta.href)}" style="background:#141414;color:#fff;padding:12px 18px;border-radius:10px;text-decoration:none;font-weight:600">${escHtml(cta.label)}</a></p>` : ""}
+</div>`;
+  const text = [title, intro, lines.map(([k, val]) => `${k} : ${val}`).join("\n"), cta ? `${cta.label} : ${cta.href}` : ""].filter(Boolean).join("\n\n");
+  return { html, text };
+}
+
+/** Nouvelle demande de retrait : email aux super-administrateurs (SUPERADMIN_EMAILS). */
+export const payoutRequested = internalAction({
+  args: { payoutId: v.id("payouts") },
+  handler: async (ctx, { payoutId }) => {
+    const d = await ctx.runQuery(internal.payouts.forEmail, { payoutId });
+    const to = [...superAdminEmails()];
+    if (!d || to.length === 0) return;
+    const site = (process.env.SITE_URL ?? "").replace(/\/$/, "");
+    const body = simpleMail(
+      `Demande de retrait : ${money(d.amount, d.currency)}`,
+      [
+        ["Boutique", d.storeName],
+        ["Compte", d.ownerEmail ?? "—"],
+        ["À envoyer (reçu par le vendeur)", money(d.amount, d.currency)],
+        ["Frais SasPay prévus", money(d.fees, d.currency)],
+        ["Déduit du solde", money(d.amount + d.fees, d.currency)],
+        ["Vers", `${d.label} (${d.method})`],
+        ["Numéro", `+${d.msisdn}`],
+        ["Pays", d.country ?? "—"],
+      ],
+      "Envoie exactement le montant « À envoyer » depuis SasPay (les frais sont déjà prévus sur le solde du vendeur), puis marque la demande comme payée (ou refusée) dans Plateforme.",
+      site ? { href: `${site}/admin/plateforme#retraits`, label: "Traiter la demande" } : undefined,
+    );
+    for (const addr of to) {
+      const res = await deliver({ to: addr, subject: `Retrait demandé · ${d.storeName} · ${money(d.amount, d.currency)}`, ...body, fromName: BRAND.name });
+      if (!res.ok) console.error("[retrait] email super-admin", res.error);
+    }
+  },
+});
+
+/** Décision sur un retrait (payé / refusé) : email au vendeur. */
+export const payoutDecision = internalAction({
+  args: { payoutId: v.id("payouts") },
+  handler: async (ctx, { payoutId }) => {
+    const d = await ctx.runQuery(internal.payouts.forEmail, { payoutId });
+    const to = d?.notifyEmail ?? d?.ownerEmail;
+    if (!d || !to) return;
+    const paid = d.status === "success";
+    const site = (process.env.SITE_URL ?? "").replace(/\/$/, "");
+    const lines: [string, string][] = [
+      ["Boutique", d.storeName],
+      ["Montant", money(d.amount, d.currency)],
+      ["Vers", `${d.label} · +${d.msisdn}`],
+    ];
+    if (paid && d.reference) lines.push(["Référence", d.reference]);
+    if (!paid && d.reason) lines.push(["Motif", d.reason]);
+    const body = simpleMail(
+      paid ? "Ton retrait a été envoyé" : "Ton retrait n'a pas été effectué",
+      lines,
+      paid ? "L'argent a été envoyé sur ton numéro Mobile Money." : "Le montant reste disponible dans ton solde : tu peux refaire une demande.",
+      site ? { href: `${site}/admin/revenus?boutique=${d.storeSlug}`, label: "Voir mes revenus" } : undefined,
+    );
+    const res = await deliver({ to, subject: paid ? `Retrait envoyé · ${money(d.amount, d.currency)}` : `Retrait refusé · ${money(d.amount, d.currency)}`, ...body, fromName: BRAND.name });
+    if (!res.ok) console.error("[retrait] email vendeur", res.error);
   },
 });

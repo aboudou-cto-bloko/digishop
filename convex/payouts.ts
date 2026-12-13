@@ -7,6 +7,7 @@ import { ConvexError, v } from "convex/values";
 import { parsePhoneNumberFromString } from "libphonenumber-js";
 import type { Doc, Id } from "./_generated/dataModel";
 import { requireStore } from "./lib/auth";
+import { maxNet, payoutFees } from "./lib/payout_fees";
 import { ensureSettings, loadSettings } from "./settings";
 import { MONEROO_API_URL, buildAuthHeaders, describeFetchError, fetchWithTimeout, readJson, str } from "./payments/moneroo_client";
 import {
@@ -17,7 +18,6 @@ import {
   readJson as cmReadJson,
   str as cmStr,
   SASPAY_NETWORKS,
-  isSaspayMethod,
 } from "./payments/saspay_client";
 
 const MIN_XOF = 500;
@@ -88,8 +88,9 @@ export async function balances(ctx: QueryCtx, storeId: Id<"stores">): Promise<Bu
   }
   for (const p of payouts) {
     const r = row(p.currency ?? "XOF", p.country ?? countryOfMethod(p.method, payout));
-    if (p.status === "success") r.paidOut += p.amount;
-    else if (IN_FLIGHT.has(p.status)) r.pending += p.amount;
+    const debit = p.amount + (p.fees ?? 0);
+    if (p.status === "success") r.paidOut += debit;
+    else if (IN_FLIGHT.has(p.status)) r.pending += debit;
   }
   return [...by.values()]
     .map((r) => ({ ...r, available: Math.max(0, Math.floor((r.earned - r.paidOut - r.pending) * 100) / 100) }))
@@ -109,6 +110,17 @@ export function currencyTotals(buckets: Bucket[]) {
     by.set(b.currency, t);
   }
   return [...by.values()].sort((a, b) => b.available - a.available);
+}
+
+/** Solde total disponible ramené en F CFA (toutes devises converties au taux du jour). */
+export async function xofBalance(ctx: QueryCtx, storeId: Id<"stores">): Promise<number> {
+  const fx = await ctx.db.query("fxRates").first();
+  let total = 0;
+  for (const t of currencyTotals(await balances(ctx, storeId))) {
+    if (t.currency === "XOF" || t.currency === "XAF") total += t.available;
+    else if (fx?.rates[t.currency]) total += t.available / fx.rates[t.currency];
+  }
+  return Math.max(0, Math.floor(total));
 }
 
 export const overview = query({
@@ -147,6 +159,8 @@ export const overview = query({
       totalFees: paid.reduce((a, s) => a + (s.fees ?? 0), 0),
       byCountry: [...countries.values()].sort((a, b) => b.revenue - a.revenue),
       destinations: settings?.payoutDestinations ?? [],
+      // Retrait unique en F CFA : solde total converti, et ce que chaque numéro peut recevoir net de frais
+      xofAvailable: await xofBalance(ctx, storeId),
       payouts: list,
       // Méthodes de retrait utilisables : uniquement celles qui demandent un numéro (msisdn)
       payoutMethods: methods
@@ -235,27 +249,20 @@ export const create = internalMutation({
           .withIndex("by_kind_code", (q) => q.eq("kind", "payout").eq("code", dest.method))
           .first();
     if (!method || (!cmNetwork && !(method as Doc<"monerooMethods">).enabled)) throw new ConvexError("Ce moyen de retrait n'est plus disponible.");
-    if (method.currency !== currency) throw new ConvexError(`${method.name} se retire en ${method.currency}.`);
     const { payout: payoutMethods } = await methodMaps(ctx);
     const country = cmNetwork?.country ?? countryOfMethod(method.code, payoutMethods);
     if (!country) throw new ConvexError(`${method.name} : pays du moyen de retrait introuvable.`);
 
-    // Moneroo cloisonne les fonds PAR PAYS (vérifié en prod : un retrait MTN Bénin est refusé au-delà de l'argent encaissé au Bénin).
-    // Un seul retrait en cours par pays, et jamais plus que ce qui a été encaissé dans ce pays.
-    const inFlight = (
-      await ctx.db
-        .query("payouts")
-        .withIndex("by_store", (q) => q.eq("storeId", storeId))
-        .collect()
-    ).some((p) => IN_FLIGHT.has(p.status) && (p.country ?? SASPAY_NETWORKS[p.method]?.country ?? countryOfMethod(p.method, payoutMethods)) === country);
-    if (inFlight) throw new ConvexError(`Un retrait est déjà en cours pour ce pays : attends sa confirmation.`);
-    const available = (await balances(ctx, storeId)).find((b) => b.currency === currency && b.country === country)?.available ?? 0;
-    const fx = await ctx.db.query("fxRates").first();
-    const min = currency === "XOF" ? MIN_XOF : Math.ceil(MIN_XOF * (fx?.rates[currency] ?? 0) * 100) / 100;
-    if (amount < min) throw new ConvexError(`Montant minimum : ${min} ${currency}.`);
-    if (amount > available) throw new ConvexError(`Montant supérieur à l'argent encaissé dans ce pays (${available} ${currency} disponibles) : Moneroo garde les fonds séparément par pays.`);
-    if (currency === "XOF" && !Number.isInteger(amount)) throw new ConvexError("Montant en F CFA sans décimales.");
-
+    // Retrait traité à la main sur SasPay, toujours en F CFA : le vendeur reçoit EXACTEMENT `amount`,
+    // les frais SasPay prévus (réseau + transfert entre wallets) sont déduits du solde en plus.
+    if (currency !== "XOF") throw new ConvexError("Les retraits se font en F CFA.");
+    if (!Number.isInteger(amount)) throw new ConvexError("Montant en F CFA sans décimales.");
+    if (amount < MIN_XOF) throw new ConvexError(`Montant minimum : ${MIN_XOF} F CFA.`);
+    const available = await xofBalance(ctx, storeId);
+    const fees = payoutFees(dest.method, amount);
+    if (amount + fees > available) {
+      throw new ConvexError(`Avec les frais (${fees} F CFA), tu peux recevoir au plus ${maxNet(dest.method, available)} F CFA sur ce numéro.`);
+    }
     return await ctx.db.insert("payouts", {
       storeId,
       amount,
@@ -264,8 +271,9 @@ export const create = internalMutation({
       country,
       msisdn: dest.msisdn,
       label: dest.label,
-      status: "initiated",
-      provider: cmNetwork ? "saspay" : "moneroo",
+      status: "pending",
+      provider: "manual",
+      fees,
     });
   },
 });
@@ -314,109 +322,27 @@ export const bySaspay = internalQuery({
 type PayoutItem = { destinationId: string; amount: number; currency: string };
 type SendResult = { ok: true; id: Id<"payouts"> } | { ok: false; error: string };
 
-/** Décaissement zone CEMAC. Même contrat que sendMonerooPayout. */
-async function sendCameroonPayout(ctx: ActionCtx, id: Id<"payouts">, key: string): Promise<SendResult> {
-  const payout = (await ctx.runQuery(internal.payouts.get, { id }))!;
-  let res: Response;
-  try {
-    res = await cmFetch(`${SASPAY_API_URL}/payouts/initialize/`, {
-      method: "POST",
-      headers: { ...cmAuthHeaders(key), "Idempotency-Key": id },
-      body: JSON.stringify({
-        amount: payout.amount.toFixed(2),
-        currency: payout.currency ?? "XAF",
-        country: payout.country ?? "CM",
-        method: payout.method,
-        customer: { phone: `+${payout.msisdn}` },
-        recipient: { msisdn: payout.msisdn },
-        description: `Retrait boutique vers ${payout.label}`,
-      }),
-    });
-  } catch (err) {
-    await ctx.runMutation(internal.payouts.patch, { id, status: "failed", failureReason: cmDescribeFetchError(err, "retrait") });
-    return { ok: false, error: "Le prestataire CEMAC ne répond pas. Aucun argent n'a été envoyé, réessaie dans un instant." };
-  }
-  const body = await cmReadJson(res);
-  // L'id renvoyé à la création EST déjà l'id de transaction (contrairement au paiement entrant, connu plus tard).
-  const txId = cmStr(body, ["id"]) ?? cmStr(body, ["data", "id"]);
-  if (!res.ok || !txId) {
-    const reason = cmStr(body, ["message"]) ?? cmStr(body, ["error", "message"]) ?? `HTTP ${res.status}`;
-    await ctx.runMutation(internal.payouts.patch, { id, status: "failed", failureReason: reason });
-    return { ok: false, error: `Retrait refusé : ${reason}` };
-  }
-  await ctx.runMutation(internal.payouts.patch, { id, status: "pending", saspayPayoutId: txId });
-  for (const delay of [60_000, 5 * 60_000, 30 * 60_000]) await ctx.scheduler.runAfter(delay, internal.payouts.verify, { id });
-  return { ok: true, id };
-}
-
-async function sendMonerooPayout(ctx: ActionCtx, id: Id<"payouts">, storeId: Id<"stores">, adminEmail: string, key: string): Promise<SendResult> {
-  const payout = (await ctx.runQuery(internal.payouts.get, { id }))!;
-  let res: Response;
-  try {
-    res = await fetchWithTimeout(`${MONEROO_API_URL}/payouts/initialize`, {
-      method: "POST",
-      headers: buildAuthHeaders(key),
-      body: JSON.stringify({
-        amount: payout.amount,
-        currency: payout.currency ?? "XOF",
-        description: `Retrait boutique vers ${payout.label}`,
-        method: payout.method,
-        customer: { email: adminEmail, first_name: "Retrait", last_name: "Boutique" },
-        recipient: { msisdn: payout.msisdn },
-        metadata: { payout_id: id, store_id: storeId },
-      }),
-    });
-  } catch (err) {
-    await ctx.runMutation(internal.payouts.patch, { id, status: "failed", failureReason: describeFetchError(err, "retrait") });
-    return { ok: false, error: "Moneroo ne répond pas. Aucun argent n'a été envoyé, réessaie dans un instant." };
-  }
-  const body = await readJson(res);
-  const monerooId = str(body, ["data", "id"]);
-  if (!res.ok || !monerooId) {
-    const reason = str(body, ["message"]) ?? `HTTP ${res.status}`;
-    await ctx.runMutation(internal.payouts.patch, { id, status: "failed", failureReason: reason });
-    const funds = /enough funds|insufficient/i.test(reason);
-    return {
-      ok: false,
-      error: funds
-        ? "Fonds insuffisants chez Moneroo pour ce pays : ses frais d'encaissement réduisent le solde réel. Réessaie avec un montant un peu plus bas."
-        : `Retrait refusé par Moneroo : ${reason}`,
-    };
-  }
-  await ctx.runMutation(internal.payouts.patch, { id, status: "pending", monerooPayoutId: monerooId });
-  for (const delay of [60_000, 5 * 60_000, 30 * 60_000]) await ctx.scheduler.runAfter(delay, internal.payouts.verify, { id });
-  return { ok: true, id };
-}
-
-function monerooKey() {
-  const key = process.env.MONEROO_SECRET_KEY;
-  if (!key) throw new ConvexError("Moneroo n'est pas configuré (clé API manquante).");
-  return key;
-}
-
-function cameroonKey() {
-  const key = process.env.SASPAY_SECRET_KEY;
-  if (!key) throw new ConvexError("Le prestataire CEMAC n'est pas configuré (clé API manquante).");
-  return key;
-}
-
-/** Crée le retrait puis l'envoie au bon prestataire selon le réseau de la destination. */
-async function sendPayout(ctx: ActionCtx, storeId: Id<"stores">, item: PayoutItem, adminEmail: string): Promise<SendResult> {
+/**
+ * Retraits manuels : aucun argent n'est envoyé automatiquement (Moneroo et l'API SasPay sont écartés).
+ * La demande est enregistrée « en attente », les super-administrateurs sont prévenus par email,
+ * puis traitent le paiement à la main sur SasPay et le marquent payé ou refusé dans Plateforme.
+ */
+async function sendPayout(ctx: ActionCtx, storeId: Id<"stores">, item: PayoutItem): Promise<SendResult> {
   let id: Id<"payouts">;
   try {
     id = await ctx.runMutation(internal.payouts.create, { storeId, ...item });
   } catch (e) {
-    return { ok: false, error: e instanceof ConvexError ? String(e.data) : "Retrait impossible." };
+    return { ok: false, error: e instanceof ConvexError ? String(e.data) : "Demande de retrait impossible." };
   }
-  const payout = (await ctx.runQuery(internal.payouts.get, { id }))!;
-  return isSaspayMethod(payout.method) ? sendCameroonPayout(ctx, id, cameroonKey()) : sendMonerooPayout(ctx, id, storeId, adminEmail, monerooKey());
+  await ctx.scheduler.runAfter(0, internal.email.send.payoutRequested, { payoutId: id });
+  return { ok: true, id };
 }
 
 export const request = action({
   args: { storeId: v.id("stores"), password: v.string(), destinationId: v.string(), amount: v.number(), currency: v.string() },
   handler: async (ctx, { storeId, password, ...item }): Promise<{ id: Id<"payouts"> }> => {
-    const adminEmail = await requirePassword(ctx, password, storeId);
-    const r = await sendPayout(ctx, storeId, item, adminEmail);
+    await requirePassword(ctx, password, storeId);
+    const r = await sendPayout(ctx, storeId, item);
     if (!r.ok) throw new ConvexError(r.error);
     return { id: r.id };
   },
@@ -431,10 +357,10 @@ export const requestBatch = action({
   handler: async (ctx, { storeId, password, items }): Promise<{ destinationId: string; ok: boolean; error?: string }[]> => {
     if (items.length === 0) throw new ConvexError("Aucun retrait sélectionné.");
     if (items.length > 12) throw new ConvexError("Trop de retraits à la fois.");
-    const adminEmail = await requirePassword(ctx, password, storeId);
+    await requirePassword(ctx, password, storeId);
     const out = [];
     for (const item of items) {
-      const r = await sendPayout(ctx, storeId, item, adminEmail);
+      const r = await sendPayout(ctx, storeId, item);
       out.push({ destinationId: item.destinationId, ok: r.ok, error: r.ok ? undefined : r.error });
     }
     return out;
@@ -510,5 +436,33 @@ export const recordExternal = internalMutation({
       provider: "saspay",
       completedAt: Date.now(),
     });
+  },
+});
+
+/** Données d'un retrait pour les emails (demande au super-admin, décision au vendeur). */
+export const forEmail = internalQuery({
+  args: { payoutId: v.id("payouts") },
+  handler: async (ctx, { payoutId }) => {
+    const p = await ctx.db.get(payoutId);
+    if (!p) return null;
+    const store = await ctx.db.get(p.storeId);
+    const owner = store?.ownerId ? await ctx.db.get(store.ownerId) : null;
+    const settings = await loadSettings(ctx, p.storeId);
+    return {
+      amount: p.amount,
+      currency: p.currency ?? "XOF",
+      label: p.label,
+      method: p.method,
+      msisdn: p.msisdn,
+      country: p.country ?? null,
+      status: p.status,
+      reason: p.failureReason ?? null,
+      reference: p.reference ?? null,
+      fees: p.fees ?? 0,
+      storeName: store?.name ?? "Boutique",
+      storeSlug: store?.slug ?? "",
+      ownerEmail: owner?.email ?? null,
+      notifyEmail: settings?.notifyEmail ?? null,
+    };
   },
 });

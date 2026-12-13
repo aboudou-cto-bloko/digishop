@@ -5,6 +5,7 @@ import { createAccount, getAuthSessionId, getAuthUserId, invalidateSessions, mod
 import { z } from "zod";
 import type { ActionCtx } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
+import { isSuperAdmin } from "./lib/auth";
 
 const PROVIDER = "password";
 
@@ -130,27 +131,38 @@ export const members = query({
   handler: async (ctx) => {
     const me = await getAuthUserId(ctx);
     if (!me) return null;
-    const users = await ctx.db.query("users").take(50);
+    // Inscriptions libres : chacun ne voit que lui-même et les comptes qu'il a invités (tous pour un super-admin)
+    if (await isSuperAdmin(ctx, me)) {
+      const users = await ctx.db.query("users").take(200);
+      return users.map((u) => ({ id: u._id, email: u.email ?? "", me: u._id === me, since: u._creationTime }));
+    }
+    const invited = new Set(
+      (await ctx.db.query("adminInvites").collect()).filter((i) => i.invitedBy === me).map((i) => i.email.trim().toLowerCase()),
+    );
+    const users = (await ctx.db.query("users").collect()).filter((u) => u._id === me || invited.has((u.email ?? "").toLowerCase()));
     return users.map((u) => ({ id: u._id, email: u.email ?? "", me: u._id === me, since: u._creationTime }));
   },
 });
 
 export const recordInvite = internalMutation({
-  args: { email: v.string(), invitedBy: v.id("users") },
-  handler: async (ctx, { email, invitedBy }) => {
+  args: { email: v.string(), invitedBy: v.id("users"), unlimited: v.optional(v.boolean()) },
+  handler: async (ctx, { email, invitedBy, unlimited }) => {
     const exists = await ctx.db
       .query("authAccounts")
       .withIndex("providerAndAccountId", (q) => q.eq("provider", PROVIDER).eq("providerAccountId", email))
       .first();
     if (exists) throw new ConvexError("Cette adresse a déjà un accès.");
-    if ((await ctx.db.query("users").take(20)).length >= 10) throw new ConvexError("10 administrateurs maximum.");
+    if (!unlimited) {
+      const mine = (await ctx.db.query("adminInvites").collect()).filter((i) => i.invitedBy === invitedBy).length;
+      if (mine >= 10) throw new ConvexError("10 invitations maximum par compte.");
+    }
     await ctx.db.insert("adminInvites", { email, invitedBy, createdAt: Date.now() });
   },
 });
 
 /** Crée le compte invité avec un mot de passe temporaire ; renvoyé une seule fois (et envoyé par email si possible). */
-async function createInvited(ctx: ActionCtx, email: string, invitedBy: Id<"users">) {
-  await ctx.runMutation(internal.account.recordInvite, { email, invitedBy });
+export async function createInvited(ctx: ActionCtx, email: string, invitedBy: Id<"users">, unlimited = false) {
+  await ctx.runMutation(internal.account.recordInvite, { email, invitedBy, unlimited });
   const secret = tempPassword();
   await createAccount(ctx, { provider: PROVIDER, account: { id: email, secret }, profile: { email } });
   return secret;
@@ -191,8 +203,21 @@ export const removeMember = action({
   handler: async (ctx, { userId, current }) => {
     const { userId: me } = await verifyCurrent(ctx, current);
     if (me === userId) throw new ConvexError("Tu ne peux pas retirer ton propre accès.");
+    // Seul celui qui a invité le compte (ou un super-admin) peut le retirer
+    const allowed = await ctx.runQuery(internal.account.canRemove, { by: me, userId });
+    if (!allowed) throw new ConvexError("Tu ne peux retirer que les comptes que tu as invités.");
     await invalidateSessions(ctx, { userId });
     await ctx.runMutation(internal.account.deleteMember, { userId });
+  },
+});
+
+export const canRemove = internalQuery({
+  args: { by: v.id("users"), userId: v.id("users") },
+  handler: async (ctx, { by, userId }) => {
+    if (await isSuperAdmin(ctx, by)) return true;
+    const email = (await ctx.db.get(userId))?.email?.toLowerCase();
+    if (!email) return false;
+    return (await ctx.db.query("adminInvites").collect()).some((i) => i.invitedBy === by && i.email.toLowerCase() === email);
   },
 });
 

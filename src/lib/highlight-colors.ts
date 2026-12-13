@@ -1,4 +1,6 @@
-/** Couleurs de surlignage proposées dans l'éditeur : seules valeurs acceptées par les deux nettoyeurs. */
+import { safeColor } from "./rich-style";
+
+/** Couleurs de surlignage proposées en premier dans l'éditeur (douces, lisibles sur texte foncé). */
 export const HIGHLIGHT_COLORS = [
   { value: "#fdf0b0", label: "Jaune" },
   { value: "#d3f5d8", label: "Vert" },
@@ -8,10 +10,7 @@ export const HIGHLIGHT_COLORS = [
   { value: "#e6dcff", label: "Violet" },
 ] as const;
 
-const ALLOWED = new Set<string>(HIGHLIGHT_COLORS.map((c) => c.value));
-
-/** Couleur de surlignage autorisée (minuscule), sinon null. */
+/** Couleur de surlignage valide réécrite en #rrggbb (toutes les teintes sont permises), sinon null. */
 export function safeHighlight(color: string | null | undefined): string | null {
-  const c = color?.trim().toLowerCase();
-  return c && ALLOWED.has(c) ? c : null;
+  return safeColor(color);
 }

@@ -315,7 +315,9 @@ export function CheckoutForm({
     }
   };
 
-  const local = v.convert(total);
+  // Montant réellement encaissé (devise de paiement) ; l'équivalent dans la devise du pays est rappelé si elle diffère
+  const local = v.pay(total);
+  const shown = v.convert(total);
 
   const Wrapper = onClose ? "div" : "main";
   return (
@@ -555,7 +557,12 @@ export function CheckoutForm({
             <span className="font-semibold">Total à payer</span>
             <span className="text-right">
               <span className="block text-2xl font-bold">{formatMoney(local.amount, local.currency)}</span>
-              {local.converted && <span className="block text-xs text-muted-foreground">soit {formatMoney(total, "XOF")} · taux du jour</span>}
+              {shown.currency !== local.currency && <span className="block text-sm text-muted-foreground">≈ {formatMoney(shown.amount, shown.currency)}</span>}
+              {(local.converted || shown.converted) && (
+                <span className="block text-xs text-muted-foreground">
+                  {local.converted ? `soit ${formatMoney(total, "XOF")} · ` : ""}taux actuel{v.ratesAt ? ` (${new Date(v.ratesAt).toLocaleString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })})` : ""}
+                </span>
+              )}
             </span>
           </div>
         </div>

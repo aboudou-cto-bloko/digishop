@@ -10,6 +10,7 @@ import type { Id } from "../../../../convex/_generated/dataModel";
 import { Skeleton } from "@/components/ui/skeleton";
 import { errorMessage } from "@/lib/format";
 import { uploadToConvex } from "@/lib/upload";
+import { squareImage } from "@/lib/image-prep";
 import { CountryPicker } from "@/components/admin/country-picker";
 import { PushSettings } from "@/components/admin/push-settings";
 import { ExtraPixels, OdinSection } from "@/components/admin/odin-settings";
@@ -158,7 +159,7 @@ function StoreSection({ s }: { s: Settings }) {
     if (!file) return;
     setBusy(true);
     try {
-      const id = await uploadToConvex(await genUrl(), file);
+      const id = await uploadToConvex(await genUrl(), await squareImage(file));
       await save({ logoId: id as Id<"_storage"> });
     } finally {
       setBusy(false);
@@ -179,7 +180,7 @@ function StoreSection({ s }: { s: Settings }) {
           <input type="file" accept="image/*" className="sr-only" onChange={(e) => onLogo(e.target.files?.[0])} />
         </label>
         <div className="text-sm text-muted-foreground">
-          Logo carré : 512 × 512 px conseillé (min. 192 × 192), PNG sur fond transparent ou SVG. Il sert aussi d&apos;icône de la boutique (onglet, partage).
+          Photo ou logo de la boutique : recadré en carré automatiquement. Il remplace l&apos;icône Chairow partout pour cette boutique (onglet du navigateur, appli installée, partage).
           {s.logoUrl && (
             <button type="button" onClick={() => save({ logoId: null })} className="mt-1 block font-semibold text-foreground underline-offset-4 hover:underline">
               Retirer le logo

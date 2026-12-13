@@ -3,10 +3,11 @@
 import { useMutation, useQuery } from "convex/react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useDeferredValue, useState } from "react";
-import { Check, ExternalLink, Globe, Loader2, Pause, Play, Plus, Store, X } from "lucide-react";
+import { Check, ExternalLink, Globe, Loader2, Pause, Play, Plus, X } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "../../../../convex/_generated/api";
 import { Money } from "@/components/admin/ui";
+import { StorePhoto } from "@/components/admin/store-photo";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCurrentStore, type StoreRow } from "@/hooks/use-current-store";
@@ -47,21 +48,14 @@ function Stores() {
         </button>
       </div>
       <p className="mb-6 text-[0.95rem] text-muted-foreground">
-        Toutes tes boutiques partagent ton compte Moneroo. Chaque boutique a ses produits, ses clients, sa vitrine, son pixel et ses retraits. Revenu cumulé : <Money value={total} className="font-semibold text-foreground" />.
+        Clique sur l&apos;image d&apos;une boutique pour lui mettre sa photo ou son logo (onglet du navigateur, appli installée, en-tête). Toutes tes boutiques partagent ton compte Moneroo. Chaque boutique a ses produits, ses clients, sa vitrine, son pixel et ses retraits. Revenu cumulé : <Money value={total} className="font-semibold text-foreground" />.
       </p>
 
       <div className="space-y-3">
         {rows.map((s) => (
           <div key={s._id} className={cn("rounded-3xl border p-4 sm:p-5", s._id === current._id ? "border-foreground" : "border-border")}>
             <div className="flex flex-wrap items-center gap-4">
-              <span className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-foreground text-background">
-                {s.logoUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={s.logoUrl} alt="" className="size-full object-cover" />
-                ) : (
-                  <Store className="size-5" />
-                )}
-              </span>
+              <StorePhoto storeId={s._id} url={s.logoUrl} className="size-14" />
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="truncate text-lg font-bold">{s.name}</span>

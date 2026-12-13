@@ -1,6 +1,6 @@
 import { internalQuery, mutation, query } from "./_generated/server";
 import { ConvexError, v } from "convex/values";
-import { canAccessStore, requireAdmin, requireStore } from "./lib/auth";
+import { canAccessStore, isSuperAdmin, requireAdmin, requireStore } from "./lib/auth";
 import { slugify } from "./lib/utils";
 import { storeByHost, storeUrl } from "./lib/stores";
 
@@ -57,11 +57,14 @@ export const list = query({
   args: {},
   handler: async (ctx) => {
     const userId = await requireAdmin(ctx);
-    const stores = (await ctx.db.query("stores").collect()).filter((s) => canAccessStore(s, userId));
+    // Super-admin : toutes les boutiques de la plateforme (celles des autres comptes portent l'email du propriétaire)
+    const superAdmin = await isSuperAdmin(ctx, userId);
+    const stores = (await ctx.db.query("stores").collect()).filter((s) => canAccessStore(s, userId, superAdmin));
     const since = Date.now() - 30 * 86_400_000;
     return Promise.all(
       stores
-        .sort((a, b) => a.createdAt - b.createdAt)
+        // Ses propres boutiques d'abord (la boutique ouverte par défaut reste la sienne)
+        .sort((a, b) => Number(a.ownerId !== userId) - Number(b.ownerId !== userId) || a.createdAt - b.createdAt)
         .map(async (s) => {
           const paid = await ctx.db
             .query("sales")
@@ -77,8 +80,10 @@ export const list = query({
             .query("products")
             .withIndex("by_store_status", (q) => q.eq("storeId", s._id).eq("status", "published"))
             .first();
+          const ownerEmail = s.ownerId && s.ownerId !== userId ? ((await ctx.db.get(s.ownerId))?.email ?? null) : null;
           return {
             ...s,
+            ownerEmail,
             url: storeUrl(s),
             logoUrl: settings?.logoId ? await ctx.storage.getUrl(settings.logoId) : null,
             revenue: paid.reduce((a, x) => a + x.net - (x.fees ?? 0), 0),

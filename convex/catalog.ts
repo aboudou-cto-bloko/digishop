@@ -94,18 +94,25 @@ async function syncAllImpl(ctx: ActionCtx): Promise<string> {
       report.push(`${kind}: échec`);
     }
   }
+  report.push(await syncRatesImpl(ctx));
+  return report.join(" · ");
+}
+
+/** Taux de change (base XOF). Relus toutes les heures : la source publie dès qu'elle met à jour. */
+async function syncRatesImpl(ctx: ActionCtx): Promise<string> {
   try {
     const res = await fetchWithTimeout(FX_URL, { method: "GET", headers: { Accept: "application/json" } });
     const body = (await readJson(res)) as { result?: string; rates?: Record<string, number> };
     if (body.result !== "success" || !body.rates) throw new Error("réponse invalide");
     await ctx.runMutation(internal.catalog.saveRates, { rates: body.rates, source: "open.er-api.com" });
-    report.push(`fx: ${Object.keys(body.rates).length}`);
+    return `fx: ${Object.keys(body.rates).length}`;
   } catch (e) {
     console.error("[fx]", e);
-    report.push("fx: échec");
+    return "fx: échec";
   }
-  return report.join(" · ");
 }
+
+export const syncRates = internalAction({ args: {}, handler: async (ctx): Promise<string> => syncRatesImpl(ctx) });
 
 export const syncAll = internalAction({ args: {}, handler: async (ctx): Promise<string> => syncAllImpl(ctx) });
 

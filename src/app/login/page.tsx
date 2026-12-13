@@ -1,6 +1,8 @@
 "use client";
 
 import { useAuthActions } from "@convex-dev/auth/react";
+import { useQuery } from "convex/react";
+import { api } from "../../../convex/_generated/api";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Eye, EyeOff, Loader2 } from "lucide-react";
@@ -17,6 +19,10 @@ export default function LoginPage() {
   const [pending, setPending] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Inscription libre (réglée par l'administrateur de la plateforme) ; code d'installation pour le tout premier compte
+  const status = useQuery(api.platform.signupStatus);
+  const firstSetup = status?.firstSetup ?? false;
+  const canSignUp = firstSetup || (status?.open ?? true);
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -29,12 +35,16 @@ export default function LoginPage() {
       router.replace("/admin");
     } catch (err) {
       const msg = err instanceof Error ? err.message : "";
-      if (msg.includes("pas accès")) setError("Cet email n'a pas accès au dashboard.");
+      if (msg.includes("inscriptions sont fermées")) setError("Les inscriptions sont fermées pour le moment : demande une invitation.");
+      else if (msg.includes("attente de validation")) setError("Ton compte attend encore la validation de l'équipe Chairow.");
+      else if (msg.includes("suspendu")) setError("Ce compte est suspendu : contacte l'équipe Chairow.");
+      else if (/already exists|existe déjà/i.test(msg) && flow === "signUp") setError("Un compte existe déjà avec cet email : connecte-toi.");
+      else if (msg.includes("pas accès")) setError("Cet email n'a pas accès au dashboard.");
       else if (msg.includes("Code d'installation")) setError("Code d'installation incorrect (variable ADMIN_SETUP_CODE de ton projet Convex).");
       else if (msg.includes("existe déjà")) setError("Le compte admin existe déjà : connecte-toi avec ton email actuel.");
-      else if (flow === "signIn") setError("Email ou mot de passe incorrect. Première connexion ? Crée ton mot de passe.");
+      else if (flow === "signIn") setError("Email ou mot de passe incorrect.");
       else if (/invalid password|at least 8|8 caract/i.test(msg)) setError("Le mot de passe doit faire au moins 8 caractères.");
-      else setError("Impossible de créer l'accès : vérifie l'email et le code d'installation. Si ton accès existe déjà, connecte-toi.");
+      else setError("Impossible de créer le compte : vérifie l'email. Si tu as déjà un compte, connecte-toi.");
       setPending(false);
     }
   }
@@ -46,9 +56,11 @@ export default function LoginPage() {
           <Logo name={BRAND.name} />
         </div>
         <div className="rounded-3xl bg-card p-6 sm:p-8">
-          <h1 className="font-heading text-3xl">{flow === "signIn" ? "Bon retour !" : "Première connexion"}</h1>
+          <h1 className="font-heading text-3xl">{flow === "signIn" ? "Bon retour !" : firstSetup ? "Première connexion" : "Demande ton compte"}</h1>
           <p className="mt-1.5 text-sm text-muted-foreground">
-            {flow === "signIn" ? "Connecte-toi pour suivre tes ventes." : "Choisis le mot de passe de ton dashboard."}
+            {flow === "signIn" ? "Connecte-toi pour suivre tes ventes." : firstSetup
+                ? "Choisis le mot de passe de ton dashboard."
+                : "Choisis ton mot de passe (8 caractères minimum). Ton compte sera ouvert après validation par l'équipe Chairow."}
           </p>
           <form onSubmit={onSubmit} className="mt-6 space-y-4">
             <div className="space-y-2">
@@ -78,7 +90,7 @@ export default function LoginPage() {
                 </button>
               </div>
             </div>
-            {flow === "signUp" && (
+            {flow === "signUp" && firstSetup && (
               <div className="space-y-2">
                 <Label htmlFor="setupCode">Code d&apos;installation</Label>
                 <Input id="setupCode" name="setupCode" autoComplete="off" required className="h-12 rounded-xl bg-surface text-base" />
@@ -92,19 +104,21 @@ export default function LoginPage() {
               className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-brand font-semibold text-brand-foreground transition hover:bg-brand-hover disabled:opacity-60"
             >
               {pending && <Loader2 className="size-4 animate-spin" />}
-              {flow === "signIn" ? "Se connecter" : "Créer mon accès"}
+              {flow === "signIn" ? "Se connecter" : firstSetup ? "Créer mon accès" : "Envoyer ma demande"}
             </button>
           </form>
-          <button
-            type="button"
-            onClick={() => {
-              setFlow(flow === "signIn" ? "signUp" : "signIn");
-              setError(null);
-            }}
-            className={cn("mt-4 min-h-11 w-full text-sm text-muted-foreground underline-offset-4 hover:underline")}
-          >
-            {flow === "signIn" ? "Première connexion ? Crée ton mot de passe" : "J'ai déjà un mot de passe"}
-          </button>
+          {(canSignUp || flow === "signUp") && (
+            <button
+              type="button"
+              onClick={() => {
+                setFlow(flow === "signIn" ? "signUp" : "signIn");
+                setError(null);
+              }}
+              className={cn("mt-4 min-h-11 w-full text-sm text-muted-foreground underline-offset-4 hover:underline")}
+            >
+              {flow === "signIn" ? (firstSetup ? "Première connexion ? Crée ton mot de passe" : "Pas encore de compte ? Demande le tien") : "J'ai déjà un compte : me connecter"}
+            </button>
+          )}
         </div>
         <p className="mt-6 text-center text-xs text-muted-foreground">
           {BRAND.tagline}. {BRAND.disclaimer}

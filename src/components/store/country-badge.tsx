@@ -21,7 +21,7 @@ export function CountryBadge({ labeled = false }: { labeled?: boolean }) {
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
-        aria-label={v.country ? `Pays : ${countryName(v.country)}, devise ${v.currency}. Changer` : "Choisir mon pays"}
+        aria-label={v.country ? `Pays : ${countryName(v.country)}, devise ${v.display}. Changer` : "Choisir mon pays"}
         className="inline-flex h-11 shrink-0 items-center gap-2 rounded-full bg-card px-3 text-sm font-semibold"
       >
         {v.country ? (
@@ -31,13 +31,16 @@ export function CountryBadge({ labeled = false }: { labeled?: boolean }) {
           <Globe className="size-4" />
         )}
         {labeled && v.country ? <span>{countryName(v.country)}</span> : null}
-        {labeled && v.country ? <span className="text-muted-foreground">· Changer</span> : <span>{v.currency}</span>}
+        {labeled && v.country ? <span className="text-muted-foreground">· Changer</span> : <span>{v.display}</span>}
       </PopoverTrigger>
       <PopoverContent align="end" className="w-80 rounded-2xl p-0">
         <div className="border-b border-border p-3">
           <p className="mb-2 text-sm text-muted-foreground">
-            Prix affichés en <strong className="text-foreground">{currencyName(v.currency)}</strong>
+            Prix affichés en <strong className="text-foreground">{currencyName(v.display)}</strong>, au taux actuel
           </p>
+          {v.display !== v.currency && (
+            <p className="mb-2 -mt-1 text-xs text-muted-foreground">Paiement en {currencyName(v.currency)}.</p>
+          )}
           <label className="flex h-11 items-center gap-2 rounded-xl bg-surface px-3">
             <Search className="size-4 text-muted-foreground" />
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Rechercher un pays" className="h-full flex-1 bg-transparent text-base outline-none" />
@@ -45,8 +48,7 @@ export function CountryBadge({ labeled = false }: { labeled?: boolean }) {
         </div>
         <ul className="max-h-72 overflow-y-auto p-1.5">
           {list.map((c) => {
-            const cur = currencyOfCountry(c.code);
-            const local = cur && v.acceptedCurrencies.includes(cur) ? cur : "XOF";
+            const local = currencyOfCountry(c.code) ?? "XOF";
             return (
               <li key={c.code}>
                 <button
@@ -54,6 +56,7 @@ export function CountryBadge({ labeled = false }: { labeled?: boolean }) {
                   onClick={() => {
                     v.setCountry(c.code);
                     setOpen(false);
+                    setQ(""); // la recherche repart à zéro à la prochaine ouverture
                   }}
                   className={cn(
                     "flex min-h-11 w-full items-center gap-3 rounded-xl px-2.5 text-left text-[0.95rem] hover:bg-surface",

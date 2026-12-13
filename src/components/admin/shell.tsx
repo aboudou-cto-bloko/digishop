@@ -15,9 +15,12 @@ import {
   Plus,
   Search,
   Settings,
+  ShieldCheck,
   Store,
   UserRound,
 } from "lucide-react";
+import { useQuery } from "convex/react";
+import { api } from "../../../convex/_generated/api";
 import { toast } from "sonner";
 import { LogoMark } from "@/components/shared/logo";
 import { PwaRegister } from "@/components/admin/push-settings";
@@ -49,6 +52,7 @@ const TITLES: [string, string][] = [
   ["/admin/parametres", "Paramètres"],
   ["/admin/plus", "Plus"],
   ["/admin/compte", "Mon compte"],
+  ["/admin/plateforme", "Plateforme"],
   ["/admin", "Aperçu"],
 ];
 
@@ -60,10 +64,45 @@ export function AdminShell({ children }: { children: ReactNode }) {
   return (
     <Suspense fallback={<ShellFallback />}>
       <PwaRegister />
-      <CurrentStoreProvider fallback={<ShellFallback />} empty={<FirstStore />}>
-        <Shell>{children}</Shell>
-      </CurrentStoreProvider>
+      <AccountGate>
+        <CurrentStoreProvider fallback={<ShellFallback />} empty={<FirstStore />}>
+          <Shell>{children}</Shell>
+        </CurrentStoreProvider>
+      </AccountGate>
     </Suspense>
+  );
+}
+
+/** Compte en attente de validation ou suspendu : écran d'information au lieu du dashboard. */
+function AccountGate({ children }: { children: ReactNode }) {
+  const me = useQuery(api.platform.me);
+  const { signOut } = useAuthActions();
+  const router = useRouter();
+  if (!me) return <ShellFallback />;
+  if (me.state !== "pending" && me.state !== "suspended") return <>{children}</>;
+  const pending = me.state === "pending";
+  return (
+    <main className="flex min-h-dvh items-center justify-center bg-background px-4">
+      <div className="w-full max-w-md rounded-3xl bg-card p-8 text-center">
+        <LogoMark className="mx-auto size-10" />
+        <h1 className="mt-5 font-heading text-3xl">{pending ? "Demande envoyée" : "Compte suspendu"}</h1>
+        <p className="mt-2 text-[0.95rem] text-muted-foreground">
+          {pending
+            ? `Ton compte ${me.email ?? ""} sera ouvert dès que l'équipe ${BRAND.name} l'aura validé. Reviens te connecter un peu plus tard : cette page s'ouvrira toute seule.`
+            : `L'accès de ce compte a été suspendu. Contacte l'équipe ${BRAND.name}.`}
+        </p>
+        <button
+          type="button"
+          onClick={async () => {
+            await signOut();
+            router.replace("/login");
+          }}
+          className="mt-6 inline-flex h-12 items-center gap-2 rounded-xl bg-surface px-5 font-semibold hover:bg-[#eceeec]"
+        >
+          <LogOut className="size-4" /> Se déconnecter
+        </button>
+      </div>
+    </main>
   );
 }
 
@@ -79,6 +118,7 @@ function Shell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { store } = useCurrentStore();
+  const platform = useQuery(api.platform.me);
   const { hidden, toggle } = useHideAmounts();
   const { signOut } = useAuthActions();
   const [collapsed, setCollapsed] = useState(false);
@@ -137,6 +177,16 @@ function Shell({ children }: { children: ReactNode }) {
           </nav>
 
           <div className="flex flex-col gap-1">
+            {platform?.superAdmin && (
+              <SideLink
+                href="/admin/plateforme"
+                label={platform.pendingRequests ? `Plateforme (${platform.pendingRequests})` : "Plateforme"}
+                active={pathname.startsWith("/admin/plateforme")}
+                collapsed={collapsed}
+              >
+                <ShieldCheck />
+              </SideLink>
+            )}
             <SideLink href="/admin/parametres" label="Paramètres" active={pathname.startsWith("/admin/parametres") || pathname.startsWith("/admin/pages")} collapsed={collapsed}>
               <Settings />
             </SideLink>

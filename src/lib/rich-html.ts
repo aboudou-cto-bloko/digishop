@@ -44,9 +44,19 @@ export function legacyToHtml(value: string): string {
   return out.join("");
 }
 
+/**
+ * Espaces insécables posés entre tous les mots (texte collé depuis une IA, OdiN, Word…) :
+ * la phrase devient un seul « mot » que le navigateur coupe n'importe où. On les remplace par des espaces
+ * normales, sauf là où le français les veut : avant ; : ! ? » % €, après «, entre chiffres (10 000),
+ * et en bord de balise (paragraphe vide gardé comme espacement).
+ */
+export function fixSpaces(html: string): string {
+  return html.replace(/(?<![«>\d])(?:&nbsp;|&#160;|&#xa0;| )(?![;:!?»%€<]|&raquo;)/gi, " ");
+}
+
 export function toHtml(value: string | undefined): string {
   if (!value?.trim()) return "";
-  return isHtml(value) ? value : legacyToHtml(value);
+  return fixSpaces(isHtml(value) ? value : legacyToHtml(value));
 }
 
 /** Texte brut (meta description, aperçus). */

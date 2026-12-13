@@ -44,6 +44,7 @@ export default async function manifest(): Promise<MetadataRoute.Manifest> {
     background_color: s.theme.background,
     theme_color: s.theme.background,
     lang: "fr",
-    icons: s.logoUrl ? [{ src: s.logoUrl, sizes: "512x512", type: "image/png", purpose: "any" }] : [],
+    // Photo de la boutique (carré 512 px, WebP ou PNG) : pas de type annoncé, le navigateur le lit dans le fichier
+    icons: s.logoUrl ? [{ src: s.logoUrl, sizes: "512x512", purpose: "any" }] : [],
   };
 }

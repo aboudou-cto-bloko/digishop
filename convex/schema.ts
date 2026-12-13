@@ -81,6 +81,22 @@ export default defineSchema({
     usedAt: v.optional(v.number()),
   }).index("by_email", ["email"]),
 
+  // Réglages de la plateforme (une seule ligne) : gérés par les super-administrateurs (SUPERADMIN_EMAILS)
+  platform: defineTable({
+    signupsOpen: v.boolean(), // demandes d'inscription acceptées depuis /login (validées une par une) ; sinon invitation seulement
+    updatedAt: v.number(),
+  }),
+
+  // État d'un compte : inscription en attente de validation par un super-administrateur, ou suspendu
+  accountFlags: defineTable({
+    userId: v.id("users"),
+    suspended: v.boolean(),
+    pending: v.optional(v.boolean()), // inscrit depuis /login, pas encore validé
+    requestedAt: v.optional(v.number()),
+    note: v.optional(v.string()),
+    updatedAt: v.number(),
+  }).index("by_user", ["userId"]),
+
   pushSubscriptions: defineTable({
     endpoint: v.string(),
     p256dh: v.string(),
@@ -451,8 +467,12 @@ export default defineSchema({
     msisdn: v.string(),
     label: v.string(),
     status: v.union(v.literal("initiated"), v.literal("pending"), v.literal("success"), v.literal("failed")),
-    // Prestataire de décaissement : absent = Moneroo (historique). L'autre prestataire sert le Cameroun (CEMAC, XAF).
-    provider: v.optional(v.union(v.literal("moneroo"), v.literal("saspay"))),
+    // Prestataire de décaissement : absent = Moneroo (historique), saspay (Cameroun, historique),
+    // manual = demande traitée à la main par un super-administrateur sur SasPay (fonctionnement actuel)
+    provider: v.optional(v.union(v.literal("moneroo"), v.literal("saspay"), v.literal("manual"))),
+    reference: v.optional(v.string()), // référence de la transaction SasPay saisie au traitement
+    fees: v.optional(v.number()), // frais SasPay prévus (F CFA), déduits du solde en plus du montant reçu
+    processedBy: v.optional(v.id("users")),
     monerooPayoutId: v.optional(v.string()),
     saspayPayoutId: v.optional(v.string()),
     failureReason: v.optional(v.string()),

@@ -35,3 +35,29 @@ export async function prepareImage(file: File): Promise<{ file: File; width: num
   const ext = blob.type === "image/webp" ? "webp" : blob.type === "image/png" ? "png" : "jpg";
   return { file: new File([blob], file.name.replace(/\.[^.]+$/, "") + "." + ext, { type: blob.type }), width, height };
 }
+
+/**
+ * Photo ou logo de boutique : recadrée au centre en carré (512 px), réencodée en WebP (PNG si pas de WebP).
+ * Sert d'icône d'onglet, d'icône d'application installée et d'avatar dans le dashboard.
+ */
+export async function squareImage(file: File, size = 512): Promise<File> {
+  const bitmap = await createImageBitmap(file);
+  const side = Math.min(bitmap.width, bitmap.height);
+  const out = Math.min(size, side);
+  const canvas = document.createElement("canvas");
+  canvas.width = out;
+  canvas.height = out;
+  const g = canvas.getContext("2d");
+  if (!g) {
+    bitmap.close();
+    return file;
+  }
+  g.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, out, out);
+  bitmap.close();
+  const toBlob = (type: string) => new Promise<Blob | null>((res) => canvas.toBlob(res, type, 0.9));
+  let blob = await toBlob("image/webp");
+  if (!blob || blob.type !== "image/webp") blob = await toBlob("image/png");
+  if (!blob) return file;
+  const ext = blob.type === "image/webp" ? "webp" : "png";
+  return new File([blob], file.name.replace(/\.[^.]+$/, "") + "." + ext, { type: blob.type });
+}
