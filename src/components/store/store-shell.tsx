@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { Lock } from "lucide-react";
+import { Lock, ShoppingBag } from "lucide-react";
 import { LogoMark } from "@/components/shared/logo";
 import { themeVars } from "@/lib/color";
 import { waLink } from "@/lib/format";
@@ -56,6 +56,14 @@ export function StoreShell({
               )}
               <span className="truncate text-lg font-semibold">{settings.storeName}</span>
             </Link>
+            <a
+              href={href("/mes-achats")}
+              aria-label="Mes achats"
+              className="inline-flex h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-full bg-card px-3.5 text-sm font-semibold sm:px-4"
+            >
+              <ShoppingBag className="size-[18px]" />
+              <span className="hidden sm:inline">Mes achats</span>
+            </a>
             <CountryBadge />
             {settings.whatsapp && (
               <a

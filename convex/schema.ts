@@ -56,6 +56,7 @@ export default defineSchema({
     previewPages: v.optional(v.number()), // 0 = pas d'aperçu ; absent = 3
     stockLimit: v.optional(v.number()), // nombre d'exemplaires en vente (absent = illimité)
     cta: v.optional(v.string()), // texte du bouton d'achat (absent = « Acheter maintenant »)
+    category: v.optional(v.string()), // catégorie affichée en filtre sur la boutique (texte libre)
     salesCount: v.number(),
     updatedAt: v.number(),
     // Conversion
@@ -120,6 +121,7 @@ export default defineSchema({
     salesCount: v.number(),
     lastPurchaseAt: v.optional(v.number()),
     marketingOptOut: v.optional(v.boolean()),
+    purchasesLinkAt: v.optional(v.number()), // dernier envoi du lien « Mes achats » (anti-abus)
   })
     .index("by_store_email", ["storeId", "email"]),
 

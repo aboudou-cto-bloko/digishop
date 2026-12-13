@@ -67,6 +67,8 @@ function Editor({ product }: { product: Doc<"products"> & { coverUrl: string | n
 
   const [title, setTitle] = useState(product.title);
   const [tagline, setTagline] = useState(product.tagline ?? "");
+  const [category, setCategory] = useState(product.category ?? "");
+  const categories = useStoreQuery(api.products.categories, {});
   const [description, setDescription] = useState(product.description);
   const [price, setPrice] = useState(product.price ? String(product.price) : "");
   const [compareAt, setCompareAt] = useState(product.compareAtPrice ? String(product.compareAtPrice) : "");
@@ -85,6 +87,7 @@ function Editor({ product }: { product: Doc<"products"> & { coverUrl: string | n
   const dirty =
     title !== product.title ||
     tagline !== (product.tagline ?? "") ||
+    category.trim() !== (product.category ?? "") ||
     description !== product.description ||
     priceNum !== product.price ||
     compareNum !== (product.compareAtPrice ?? 0) ||
@@ -118,6 +121,7 @@ function Editor({ product }: { product: Doc<"products"> & { coverUrl: string | n
         id: product._id,
         title,
         tagline,
+        category,
         description,
         price: priceNum,
         compareAtPrice: compareNum || null,
@@ -216,6 +220,14 @@ function Editor({ product }: { product: Doc<"products"> & { coverUrl: string | n
                 maxLength={160}
                 placeholder="Ex. : Apprends à lire l'arabe en 30 jours, même en partant de zéro"
               />
+            </Field>
+            <Field label="Catégorie" help="Facultatif. Sur la boutique, les clients filtrent les produits par catégorie.">
+              <input value={category} onChange={(e) => setCategory(e.target.value)} list="categories-boutique" className={inputCls} maxLength={40} placeholder="Ex. : Formations, Ebooks, Business" />
+              <datalist id="categories-boutique">
+                {(categories ?? []).map((c) => (
+                  <option key={c} value={c} />
+                ))}
+              </datalist>
             </Field>
             <Field label="Description" help="Ce que le client va apprendre, pour qui c'est fait, ce qu'il reçoit exactement.">
               <RichEditor

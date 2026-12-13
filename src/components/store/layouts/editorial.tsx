@@ -1,10 +1,11 @@
 import { ArrowRight } from "lucide-react";
 import { Price } from "../price";
 import type { LayoutProps } from "../types";
-import { Cover, EmptyStore, StoreLink } from "./shared";
+import { Cover, EmptyStore, NoMatch, StoreLink } from "./shared";
 
 /** Layout « Éditorial » : grande couverture plein écran puis liste aérée, comme un magazine. */
-export function EditorialLayout({ settings, theme, products, now, preview, base }: LayoutProps) {
+export function EditorialLayout({ settings, theme, products, now, preview, base, toolbar, listed }: LayoutProps) {
+  const shown = listed ?? products;
   return (
     <main>
       <div className="mx-auto max-w-6xl px-3 pt-2 sm:px-4 sm:pt-4">
@@ -25,11 +26,14 @@ export function EditorialLayout({ settings, theme, products, now, preview, base 
       </div>
 
       <section id="catalogue" className="mx-auto max-w-4xl scroll-mt-20 px-4 pt-10 sm:pt-16">
+        {toolbar}
         {products.length === 0 ? (
           <EmptyStore />
+        ) : shown.length === 0 ? (
+          <NoMatch />
         ) : (
           <div className="space-y-4 sm:space-y-6">
-            {products.map((p, i) => (
+            {shown.map((p, i) => (
               <StoreLink
                 key={p._id}
                 href={`/p/${p.slug}`}

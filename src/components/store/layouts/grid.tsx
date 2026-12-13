@@ -1,9 +1,10 @@
 import { Price } from "../price";
 import type { LayoutProps } from "../types";
-import { Cover, EmptyStore, StoreLink } from "./shared";
+import { Cover, EmptyStore, NoMatch, StoreLink } from "./shared";
 
 /** Layout « Grille » : le catalogue façon Chariow. */
-export function GridLayout({ settings, theme, products, now, preview, base }: LayoutProps) {
+export function GridLayout({ settings, theme, products, now, preview, base, toolbar, listed }: LayoutProps) {
+  const shown = listed ?? products;
   return (
     <main className="mx-auto max-w-6xl px-4">
       {theme.coverUrl ? (
@@ -23,11 +24,14 @@ export function GridLayout({ settings, theme, products, now, preview, base }: La
       )}
 
       <div className={theme.coverUrl ? "mt-8" : ""}>
+        {toolbar}
         {products.length === 0 ? (
           <EmptyStore />
+        ) : shown.length === 0 ? (
+          <NoMatch />
         ) : (
           <div className="grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-3">
-            {products.map((p, i) => (
+            {shown.map((p, i) => (
               <StoreLink key={p._id} href={`/p/${p.slug}`} preview={preview} base={base} className="group overflow-hidden rounded-3xl bg-card">
                 <div className="aspect-[4/5] overflow-hidden bg-surface">
                   <Cover src={p.coverUrl} alt={p.title} priority={!theme.coverUrl && i < 2} className="size-full object-cover transition duration-300 group-hover:scale-[1.03]" />

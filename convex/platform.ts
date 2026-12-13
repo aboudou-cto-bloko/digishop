@@ -6,6 +6,7 @@ import { z } from "zod";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
 import { pushPayout } from "./push";
+import { balances, currencyTotals, xofBalance } from "./payouts";
 import { accountState, isSuperAdmin, requireSuperAdmin } from "./lib/auth";
 import { storeUrl } from "./lib/stores";
 import { createInvited, verifyCurrent } from "./account";
@@ -133,6 +134,7 @@ export const overview = query({
           ownerSuspended: s.ownerId ? suspended.has(s.ownerId) : false,
           logoUrl: settings?.logoId ? await ctx.storage.getUrl(settings.logoId) : null,
           published: products.length,
+          available: await xofBalance(ctx, s._id),
           ...(money.get(s._id) ?? zero),
         };
       }),
@@ -314,5 +316,48 @@ export const rejectPayout = mutation({
     await ctx.db.patch(payoutId, { status: "failed", completedAt: Date.now(), processedBy: me, failureReason: why });
     await pushPayout(ctx, { ...p, status: "failed", failureReason: why }, "failed");
     await ctx.scheduler.runAfter(0, internal.email.send.payoutDecision, { payoutId });
+  },
+});
+
+/**
+ * Rapprochement avec SasPay : un retrait fait directement sur le tableau de bord SasPay (hors Chairow)
+ * est enregistré comme retrait payé, pour que le solde affiché au vendeur redevienne le solde réel.
+ * `keep` = ce qui reste réellement disponible (F CFA) ; tout le reste est marqué comme déjà retiré.
+ */
+export const adjustBalance = mutation({
+  args: { storeId: v.id("stores"), keep: v.number() },
+  handler: async (ctx, { storeId, keep }) => {
+    const me = await requireSuperAdmin(ctx);
+    if (!(keep >= 0) || !Number.isFinite(keep)) throw new ConvexError("Solde réel invalide.");
+    const fx = await ctx.db.query("fxRates").first();
+    const toXof = (amount: number, c: string) => (c === "XOF" || c === "XAF" ? amount : fx?.rates[c] ? amount / fx.rates[c] : 0);
+    const totals = currencyTotals(await balances(ctx, storeId))
+      .filter((t) => t.available > 0)
+      // Ce qu'on garde d'abord dans la devise la plus récente côté SasPay n'est pas connu : on garde le F CFA en premier
+      .sort((a, b) => Number(b.currency === "XOF") - Number(a.currency === "XOF"));
+    let remaining = Math.floor(keep);
+    let removed = 0;
+    for (const t of totals) {
+      const inXof = toXof(t.available, t.currency);
+      const keepHere = Math.min(inXof, remaining);
+      remaining -= keepHere;
+      const ratio = inXof > 0 ? (inXof - keepHere) / inXof : 0;
+      const amount = Math.floor(t.available * ratio * 100) / 100;
+      if (amount <= 0) continue;
+      removed += inXof - keepHere;
+      await ctx.db.insert("payouts", {
+        storeId,
+        amount,
+        currency: t.currency,
+        method: "manual",
+        msisdn: "—",
+        label: "Retrait déjà fait sur SasPay (ajustement)",
+        status: "success",
+        provider: "manual",
+        processedBy: me,
+        completedAt: Date.now(),
+      });
+    }
+    return { removed: Math.round(removed), available: await xofBalance(ctx, storeId) };
   },
 });
