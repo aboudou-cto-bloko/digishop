@@ -1,3 +1,4 @@
+import { superAdminEmails } from "./lib/auth";
 import { convexAuth } from "@convex-dev/auth/server";
 import { Password } from "@convex-dev/auth/providers/Password";
 import { ConvexError } from "convex/values";
@@ -36,6 +37,8 @@ export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
         if (!admin || email !== admin) throw new ConvexError("Cet email n'a pas accès au dashboard.");
         return;
       }
+      // Super-administrateurs (SUPERADMIN_EMAILS) : jamais en attente de validation
+      if (superAdminEmails().has(email)) return;
       const invite = (
         await ctx.db
           .query("adminInvites")
