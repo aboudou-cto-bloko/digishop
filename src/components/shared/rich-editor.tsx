@@ -4,6 +4,7 @@ import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/r
 import StarterKit from "@tiptap/starter-kit";
 import { Placeholder } from "@tiptap/extensions";
 import Highlight from "@tiptap/extension-highlight";
+import { Color, FontFamily, FontSize, TextStyle } from "@tiptap/extension-text-style";
 import Image from "@tiptap/extension-image";
 import { useMutation } from "convex/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -15,7 +16,9 @@ import { errorMessage } from "@/lib/format";
 import { parseVideoUrl } from "@/lib/video-embed";
 import { VideoEmbed } from "./video-node";
 import {
+  Baseline,
   Bold,
+  ChevronDown,
   Heading2,
   Heading3,
   Highlighter,
@@ -39,11 +42,13 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { toHtml } from "@/lib/rich-html";
 import { HIGHLIGHT_COLORS } from "@/lib/highlight-colors";
+import { FONTS, FONT_SIZES, PALETTE, safeColor, safeFontFamily, safeFontSize } from "@/lib/rich-style";
 import { cn } from "@/lib/utils";
 
 /**
  * Éditeur WYSIWYG léger (Tiptap) : ce que tu vois est ce que le client verra.
- * Barre d'outils fixe (plus découvrable qu'une bulle), raccourcis clavier standards (Ctrl+B, Ctrl+I…).
+ * Barre d'outils collée en haut de l'écran pendant le défilement (sous l'en-tête du dashboard),
+ * raccourcis clavier standards (Ctrl+B, Ctrl+I…), couleur / taille / police du texte, surlignage toutes couleurs.
  */
 export function RichEditor({
   value,
@@ -125,6 +130,11 @@ export function RichEditor({
       }),
       Placeholder.configure({ placeholder }),
       Highlight.configure({ multicolor: true }),
+      // Couleur, taille et police : <span style="…">, valeurs relues par les nettoyeurs (src/lib/rich-style.ts)
+      TextStyle,
+      Color,
+      FontSize,
+      FontFamily,
       // Images : bloc pleine largeur, dimensions conservées (réservent la place, aucun recadrage)
       Image.extend({
         addAttributes() {
@@ -176,7 +186,8 @@ export function RichEditor({
 
   return (
     <div className={className}>
-      <div className="overflow-hidden rounded-2xl border border-border bg-card focus-within:ring-2 focus-within:ring-foreground/10">
+      {/* Pas d'overflow-hidden ici : il empêcherait la barre d'outils de rester collée en haut pendant le défilement */}
+      <div className="rounded-2xl border border-border bg-card focus-within:ring-2 focus-within:ring-foreground/10">
         {editor ? (
           <Toolbar
             editor={editor}
@@ -187,12 +198,12 @@ export function RichEditor({
             uploading={uploading > 0}
           />
         ) : (
-          <div className="h-[52px] border-b border-border bg-surface" />
+          <div className="h-[52px] rounded-t-2xl border-b border-border bg-surface" />
         )}
         {videoOpen && <VideoPanel onInsert={insertVideo} onClose={() => setVideoOpen(false)} />}
         <EditorContent editor={editor} />
         {uploading > 0 && (
-          <div className="flex items-center gap-2 border-t border-border bg-surface px-4 py-2.5 text-sm text-muted-foreground" role="status">
+          <div className="flex items-center gap-2 rounded-b-2xl border-t border-border bg-surface px-4 py-2.5 text-sm text-muted-foreground" role="status">
             <Loader2 className="size-4 animate-spin" /> Envoi de {uploading > 1 ? `${uploading} images` : "l'image"}…
           </div>
         )}
@@ -257,6 +268,10 @@ function Toolbar({
       underline: e.isActive("underline"),
       strike: e.isActive("strike"),
       mark: e.isActive("highlight"),
+      markColor: (e.getAttributes("highlight").color as string | undefined) ?? null,
+      color: (e.getAttributes("textStyle").color as string | undefined) ?? null,
+      fontSize: (e.getAttributes("textStyle").fontSize as string | undefined) ?? null,
+      fontFamily: (e.getAttributes("textStyle").fontFamily as string | undefined) ?? null,
       bullet: e.isActive("bulletList"),
       ordered: e.isActive("orderedList"),
       quote: e.isActive("blockquote"),
@@ -268,7 +283,11 @@ function Toolbar({
   const chain = () => editor.chain().focus();
 
   return (
-    <div className="sticky top-0 z-10 flex flex-wrap items-center gap-0.5 border-b border-border bg-surface px-1.5 py-1.5" role="toolbar" aria-label="Mise en forme">
+    <div
+      className="sticky top-[max(68px,calc(44px+env(safe-area-inset-top)))] z-10 flex flex-wrap items-center gap-0.5 rounded-t-2xl border-b border-border bg-surface px-1.5 py-1.5 shadow-[0_1px_0_var(--border)] lg:top-[68px]"
+      role="toolbar"
+      aria-label="Mise en forme"
+    >
       <Group>
         <Btn label="Texte normal" active={s.p} onClick={() => chain().setParagraph().run()}>
           <Pilcrow />
@@ -279,6 +298,10 @@ function Toolbar({
         <Btn label="Sous-titre" active={s.h3} onClick={() => chain().toggleHeading({ level: 3 }).run()}>
           <Heading3 />
         </Btn>
+      </Group>
+      <Group>
+        <FontFamilyPicker value={s.fontFamily} onPick={(f) => (f ? chain().setFontFamily(f).run() : chain().unsetFontFamily().run())} />
+        <FontSizePicker value={s.fontSize} onPick={(px) => (px ? chain().setFontSize(px).run() : chain().unsetFontSize().run())} />
       </Group>
       <Group>
         <Btn label="Gras (Ctrl+B)" active={s.bold} onClick={() => chain().toggleBold().run()}>
@@ -293,10 +316,22 @@ function Toolbar({
         <Btn label="Barré" active={s.strike} onClick={() => chain().toggleStrike().run()}>
           <Strikethrough />
         </Btn>
+        <ColorPicker
+          label="Couleur du texte"
+          icon={<Baseline />}
+          current={s.color}
+          onPick={(color) => (color ? chain().setColor(color).run() : chain().unsetColor().run())}
+          resetLabel="Couleur par défaut"
+        />
         {showHighlight && (
-          <HighlightPicker
+          <ColorPicker
+            label="Surligner"
+            icon={<Highlighter />}
+            current={s.markColor}
             active={s.mark}
+            quick={HIGHLIGHT_COLORS.map((c) => c.value)}
             onPick={(color) => (color ? chain().setHighlight({ color }).run() : chain().unsetHighlight().run())}
+            resetLabel="Retirer le surlignage"
           />
         )}
       </Group>
@@ -399,47 +434,193 @@ function VideoPanel({ onInsert, onClose }: { onInsert: (url: string) => boolean;
   );
 }
 
-/** Surligneur multicolore : palette fermée de 6 couleurs (les seules acceptées par les nettoyeurs). */
-function HighlightPicker({ active, onPick }: { active: boolean; onPick: (color: string | null) => void }) {
+/** Menu déroulant de la barre d'outils : s'ouvre sous le bouton, se ferme au clic dehors ou avec Échap. */
+function Dropdown({
+  label,
+  trigger,
+  active,
+  wide,
+  children,
+}: {
+  label: string;
+  trigger: ReactNode;
+  active?: boolean;
+  wide?: boolean;
+  children: (close: () => void) => ReactNode;
+}) {
   const [open, setOpen] = useState(false);
   return (
-    <div className="relative">
-      <Btn label="Surligner" active={active || open} onClick={() => setOpen((o) => !o)}>
-        <Highlighter />
-      </Btn>
-      {open && (
-        <div className="absolute left-0 top-full z-20 mt-1 flex w-max max-w-[calc(100vw-2.5rem)] flex-wrap items-center gap-1 rounded-xl border border-border bg-card p-1.5 shadow-lg" role="menu">
-          {HIGHLIGHT_COLORS.map((c) => (
-            <button
-              key={c.value}
-              type="button"
-              role="menuitem"
-              title={c.label}
-              aria-label={`Surligner en ${c.label.toLowerCase()}`}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => {
-                onPick(c.value);
-                setOpen(false);
-              }}
-              className="size-8 rounded-lg border border-black/10"
-              style={{ background: c.value }}
-            />
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        title={label}
+        aria-label={label}
+        onMouseDown={(e) => e.preventDefault()} // garde la sélection dans l'éditeur
+        className={cn(
+          "flex h-10 items-center justify-center gap-0.5 rounded-lg px-2 text-sm font-medium text-foreground/80 [&_svg]:size-[18px] [&_svg]:stroke-[1.8] sm:h-9",
+          active || open ? "bg-foreground text-background" : "hover:bg-card",
+        )}
+      >
+        {trigger}
+      </PopoverTrigger>
+      <PopoverContent align="start" className={cn("max-h-[60vh] overflow-y-auto rounded-2xl p-2", wide ? "w-[19rem]" : "w-56")}>
+        {children(() => setOpen(false))}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function MenuItem({ selected, onClick, children, style }: { selected?: boolean; onClick: () => void; children: ReactNode; style?: React.CSSProperties }) {
+  return (
+    <button
+      type="button"
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={onClick}
+      style={style}
+      className={cn("flex w-full items-center rounded-lg px-2.5 py-2 text-left text-[0.95rem] hover:bg-surface", selected && "bg-surface font-semibold")}
+    >
+      {children}
+    </button>
+  );
+}
+
+function FontFamilyPicker({ value, onPick }: { value: string | null; onPick: (font: string | null) => void }) {
+  const current = safeFontFamily(value);
+  const name = FONTS.find((f) => f.value === current)?.label ?? "Police";
+  return (
+    <Dropdown label="Police d'écriture" trigger={<><span className="max-w-[6.5rem] truncate">{name}</span><ChevronDown className="!size-3.5" /></>}>
+      {(close) => (
+        <>
+          <MenuItem selected={!current} onClick={() => { onPick(null); close(); }}>
+            Police de la boutique
+          </MenuItem>
+          {FONTS.map((f) => (
+            <MenuItem key={f.value} selected={current === f.value} style={{ fontFamily: f.value }} onClick={() => { onPick(f.value); close(); }}>
+              {f.label}
+            </MenuItem>
           ))}
+        </>
+      )}
+    </Dropdown>
+  );
+}
+
+function FontSizePicker({ value, onPick }: { value: string | null; onPick: (px: string | null) => void }) {
+  const current = safeFontSize(value);
+  const [custom, setCustom] = useState("");
+  return (
+    <Dropdown label="Taille du texte" trigger={<><span className="tabular min-w-[1.6rem]">{current ? current.replace("px", "") : "Taille"}</span><ChevronDown className="!size-3.5" /></>}>
+      {(close) => (
+        <>
+          <MenuItem selected={!current} onClick={() => { onPick(null); close(); }}>
+            Normale
+          </MenuItem>
+          {FONT_SIZES.map((n) => (
+            <MenuItem key={n} selected={current === `${n}px`} onClick={() => { onPick(`${n}px`); close(); }}>
+              <span style={{ fontSize: Math.min(n, 32) }} className="leading-tight">{n}</span>
+            </MenuItem>
+          ))}
+          <form
+            className="mt-1 flex gap-1.5 border-t border-border pt-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const px = safeFontSize(`${custom.trim()}px`);
+              if (!px) return toast.error("Taille de 10 à 72.");
+              onPick(px);
+              setCustom("");
+              close();
+            }}
+          >
+            <input
+              value={custom}
+              onChange={(e) => setCustom(e.target.value.replace(/[^\d]/g, "").slice(0, 2))}
+              inputMode="numeric"
+              placeholder="Autre (10-72)"
+              aria-label="Autre taille en pixels"
+              className="h-9 min-w-0 flex-1 rounded-lg border border-border px-2 text-base outline-none focus:ring-2 focus:ring-foreground/10"
+            />
+            <button type="submit" className="h-9 rounded-lg bg-foreground px-3 text-sm font-semibold text-background">
+              OK
+            </button>
+          </form>
+        </>
+      )}
+    </Dropdown>
+  );
+}
+
+/** Couleur du texte ou surlignage : palette complète + n'importe quelle teinte via le sélecteur du système. */
+function ColorPicker({
+  label,
+  icon,
+  current,
+  active,
+  quick,
+  onPick,
+  resetLabel,
+}: {
+  label: string;
+  icon: ReactNode;
+  current: string | null;
+  active?: boolean;
+  quick?: readonly string[];
+  onPick: (color: string | null) => void;
+  resetLabel: string;
+}) {
+  const cur = safeColor(current);
+  const swatch = (c: string, close: () => void) => (
+    <button
+      key={c}
+      type="button"
+      title={c}
+      aria-label={`${label} : ${c}`}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={() => {
+        onPick(c);
+        close();
+      }}
+      className={cn("size-6 rounded-md border border-black/10", cur === c && "ring-2 ring-foreground ring-offset-1")}
+      style={{ background: c }}
+    />
+  );
+  return (
+    <Dropdown
+      label={label}
+      active={active}
+      wide
+      trigger={
+        <span className="relative flex flex-col items-center">
+          {icon}
+          <span className="mt-0.5 h-1 w-4 rounded-full border border-black/10" style={{ background: cur ?? "transparent" }} />
+        </span>
+      }
+    >
+      {(close) => (
+        <div className="space-y-2">
           <button
             type="button"
-            role="menuitem"
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => {
               onPick(null);
-              setOpen(false);
+              close();
             }}
-            className="h-8 rounded-lg px-2 text-xs font-semibold text-muted-foreground hover:bg-surface"
+            className="flex h-9 w-full items-center gap-2 rounded-lg px-2 text-sm font-semibold hover:bg-surface"
           >
-            Retirer
+            <X className="size-4" /> {resetLabel}
           </button>
+          {quick && <div className="grid grid-cols-10 gap-1 border-b border-border pb-2">{quick.map((c) => swatch(c, close))}</div>}
+          <div className="grid grid-cols-10 gap-1">{PALETTE.map((c) => swatch(c, close))}</div>
+          <label className="flex h-10 cursor-pointer items-center gap-2 rounded-lg px-2 text-sm font-semibold hover:bg-surface">
+            <input
+              type="color"
+              value={cur ?? "#000000"}
+              onChange={(e) => onPick(e.target.value)}
+              className="size-7 cursor-pointer rounded border-0 bg-transparent p-0"
+            />
+            Autre couleur…
+          </label>
         </div>
       )}
-    </div>
+    </Dropdown>
   );
 }
 

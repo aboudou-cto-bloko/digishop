@@ -2,18 +2,22 @@ import "server-only";
 import sanitizeHtml from "sanitize-html";
 import { toHtml } from "./rich-html";
 import { safeHighlight } from "./highlight-colors";
+import { safeSpanStyle } from "./rich-style";
 import { isOwnImage, safeDim } from "./rich-images";
 import { iframeAttrs, parseVideoAttr } from "./video-embed";
 
 /** Nettoyage serveur avant affichage public : seules les balises de l'éditeur passent. */
 export function safeRichHtml(value: string | undefined): string {
   const clean = sanitizeHtml(toHtml(value), {
-    allowedTags: ["p", "br", "h2", "h3", "strong", "b", "em", "i", "u", "s", "a", "ul", "ol", "li", "blockquote", "hr", "mark", "img", "div"],
-    allowedAttributes: { a: ["href", "target", "rel"], mark: ["data-color", "style"], img: ["src", "alt", "width", "height", "loading", "decoding"], div: ["class", "data-video", "data-ratio"] },
+    allowedTags: ["p", "br", "h2", "h3", "strong", "b", "em", "i", "u", "s", "a", "ul", "ol", "li", "blockquote", "hr", "mark", "img", "div", "span"],
+    allowedAttributes: { a: ["href", "target", "rel"], mark: ["data-color", "style"], img: ["src", "alt", "width", "height", "loading", "decoding"], div: ["class", "data-video", "data-ratio"], span: ["style"] },
     allowedSchemesByTag: { img: ["https", "http"] },
     // Image hors de notre stockage : retirée
     exclusiveFilter: (frame) => frame.tag === "img" && !isOwnImage(frame.attribs.src),
-    allowedStyles: { mark: { "background-color": [/^#[0-9a-f]{6}$/i] } },
+    allowedStyles: {
+      mark: { "background-color": [/^#[0-9a-f]{6}$/i] },
+      span: { color: [/^#[0-9a-f]{6}$/i], "font-size": [/^\d{2}px$/], "font-family": [/^[a-z0-9(),\s-]+$/i] },
+    },
     allowedSchemes: ["http", "https", "mailto", "tel"],
     transformTags: {
       // Vidéo : on ne garde que « fournisseur:identifiant » validé ; toute autre div est retirée (contenu conservé)
@@ -29,7 +33,13 @@ export function safeRichHtml(value: string | undefined): string {
         if (w && h) Object.assign(out, { width: w, height: h });
         return { tagName, attribs: out };
       },
-      // Surlignage : uniquement une couleur de la palette de l'éditeur, le style est reconstruit
+      // Couleur, taille, police : relues et réécrites (src/lib/rich-style.ts), tout autre style est retiré
+      span: (tagName, attribs) => {
+        const style = safeSpanStyle(attribs.style);
+        const out: Record<string, string> = style ? { style } : {};
+        return { tagName, attribs: out };
+      },
+      // Surlignage : couleur validée (#rrggbb), le style est reconstruit
       mark: (tagName, attribs) => {
         const c = safeHighlight(attribs["data-color"]);
         const out: Record<string, string> = c ? { "data-color": c, style: `background-color:${c}` } : {};

@@ -2,10 +2,11 @@
 
 import { toHtml } from "./rich-html";
 import { safeHighlight } from "./highlight-colors";
+import { safeSpanStyle } from "./rich-style";
 import { isOwnImage, safeDim } from "./rich-images";
 import { iframeAttrs, parseVideoAttr } from "./video-embed";
 
-const ALLOWED = new Set(["P", "BR", "H2", "H3", "STRONG", "B", "EM", "I", "U", "S", "A", "UL", "OL", "LI", "BLOCKQUOTE", "HR", "MARK", "IMG", "DIV"]);
+const ALLOWED = new Set(["P", "BR", "H2", "H3", "STRONG", "B", "EM", "I", "U", "S", "A", "UL", "OL", "LI", "BLOCKQUOTE", "HR", "MARK", "IMG", "DIV", "SPAN"]);
 
 /** Même liste blanche que src/lib/sanitize.ts, côté navigateur (aperçu admin), via DOMParser. */
 export function safeRichHtmlClient(value: string | undefined): string {
@@ -58,6 +59,13 @@ export function safeRichHtmlClient(value: string | undefined): string {
         el.setAttribute("width", w);
         el.setAttribute("height", h);
       }
+      return;
+    }
+    if (el.tagName === "SPAN") {
+      const style = safeSpanStyle(el.getAttribute("style"));
+      for (const attr of [...el.attributes]) el.removeAttribute(attr.name);
+      if (style) el.setAttribute("style", style);
+      else el.replaceWith(...el.childNodes);
       return;
     }
     const mark = el.tagName === "MARK" ? safeHighlight(el.getAttribute("data-color")) : null;
