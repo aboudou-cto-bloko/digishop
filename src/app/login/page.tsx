@@ -36,6 +36,7 @@ export default function LoginPage() {
     } catch (err) {
       const msg = err instanceof Error ? err.message : "";
       if (msg.includes("inscriptions sont fermées")) setError("Les inscriptions sont fermées pour le moment : demande une invitation.");
+      else if (msg.includes("attente de validation")) setError("Ton compte attend encore la validation de l'équipe Chairow.");
       else if (msg.includes("suspendu")) setError("Ce compte est suspendu : contacte l'équipe Chairow.");
       else if (/already exists|existe déjà/i.test(msg) && flow === "signUp") setError("Un compte existe déjà avec cet email : connecte-toi.");
       else if (msg.includes("pas accès")) setError("Cet email n'a pas accès au dashboard.");
@@ -55,9 +56,11 @@ export default function LoginPage() {
           <Logo name={BRAND.name} />
         </div>
         <div className="rounded-3xl bg-card p-6 sm:p-8">
-          <h1 className="font-heading text-3xl">{flow === "signIn" ? "Bon retour !" : "Crée ton compte"}</h1>
+          <h1 className="font-heading text-3xl">{flow === "signIn" ? "Bon retour !" : firstSetup ? "Première connexion" : "Demande ton compte"}</h1>
           <p className="mt-1.5 text-sm text-muted-foreground">
-            {flow === "signIn" ? "Connecte-toi pour suivre tes ventes." : "Gratuit : ta boutique de produits digitaux en quelques minutes. 8 caractères minimum pour le mot de passe."}
+            {flow === "signIn" ? "Connecte-toi pour suivre tes ventes." : firstSetup
+                ? "Choisis le mot de passe de ton dashboard."
+                : "Choisis ton mot de passe (8 caractères minimum). Ton compte sera ouvert après validation par l'équipe Chairow."}
           </p>
           <form onSubmit={onSubmit} className="mt-6 space-y-4">
             <div className="space-y-2">
@@ -101,7 +104,7 @@ export default function LoginPage() {
               className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-brand font-semibold text-brand-foreground transition hover:bg-brand-hover disabled:opacity-60"
             >
               {pending && <Loader2 className="size-4 animate-spin" />}
-              {flow === "signIn" ? "Se connecter" : "Créer mon compte"}
+              {flow === "signIn" ? "Se connecter" : firstSetup ? "Créer mon accès" : "Envoyer ma demande"}
             </button>
           </form>
           {(canSignUp || flow === "signUp") && (
@@ -113,7 +116,7 @@ export default function LoginPage() {
               }}
               className={cn("mt-4 min-h-11 w-full text-sm text-muted-foreground underline-offset-4 hover:underline")}
             >
-              {flow === "signIn" ? "Pas encore de compte ? Crée-le gratuitement" : "J'ai déjà un compte : me connecter"}
+              {flow === "signIn" ? (firstSetup ? "Première connexion ? Crée ton mot de passe" : "Pas encore de compte ? Demande le tien") : "J'ai déjà un compte : me connecter"}
             </button>
           )}
         </div>

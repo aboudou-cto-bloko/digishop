@@ -23,19 +23,23 @@ export async function isSuperAdmin(ctx: QueryCtx, userId: Id<"users">): Promise<
   return Boolean(email && list.has(email));
 }
 
-/** Compte suspendu par un super-administrateur : plus aucun accès au dashboard. */
-export async function isSuspended(ctx: QueryCtx, userId: Id<"users">): Promise<boolean> {
+/** État du compte : en attente de validation, suspendu, ou actif. */
+export async function accountState(ctx: QueryCtx, userId: Id<"users">): Promise<"pending" | "suspended" | "active"> {
   const flag = await ctx.db
     .query("accountFlags")
     .withIndex("by_user", (q) => q.eq("userId", userId))
     .first();
-  return Boolean(flag?.suspended);
+  if (flag?.pending) return "pending";
+  if (flag?.suspended) return "suspended";
+  return "active";
 }
 
 export async function requireAdmin(ctx: QueryCtx) {
   const userId = await getAuthUserId(ctx);
   if (!userId) throw new ConvexError("Non autorisé");
-  if (await isSuspended(ctx, userId)) throw new ConvexError("Compte suspendu : contacte l'équipe Chairow.");
+  const state = await accountState(ctx, userId);
+  if (state === "pending") throw new ConvexError("Compte en attente de validation par l'équipe Chairow.");
+  if (state === "suspended") throw new ConvexError("Compte suspendu : contacte l'équipe Chairow.");
   return userId;
 }
 

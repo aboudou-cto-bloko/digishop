@@ -4,8 +4,8 @@ import { ConvexError } from "convex/values";
 
 // Comptes Chairow :
 //  - Tout premier compte : ADMIN_EMAIL + code d'installation (ADMIN_SETUP_CODE).
-//  - Ensuite : inscription libre depuis /login si la plateforme l'autorise (table platform, réglée par les
-//    super-administrateurs, ouverte par défaut), sinon uniquement sur invitation.
+//  - Ensuite : demande d'inscription depuis /login (si la plateforme les accepte) : le compte reste EN ATTENTE
+//    jusqu'à sa validation par un super-administrateur (page Plateforme). Les invités sont validés d'office.
 //  - Chaque compte a ses propres boutiques ; les super-administrateurs (SUPERADMIN_EMAILS) voient tout.
 export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
   providers: [
@@ -27,7 +27,7 @@ export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
   ],
   callbacks: {
     // Garde-fou transactionnel : un nouveau compte doit être le compte d'installation, invité, ou inscrit librement
-    async afterUserCreatedOrUpdated(ctx, { existingUserId, profile }) {
+    async afterUserCreatedOrUpdated(ctx, { userId, existingUserId, profile }) {
       if (existingUserId) return;
       const email = String(profile.email ?? "").trim().toLowerCase();
       const users = await ctx.db.query("users").take(2);
@@ -49,6 +49,8 @@ export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
       const platform = await ctx.db.query("platform").first();
       const open = platform ? Boolean(platform.signupsOpen) : true;
       if (!open) throw new ConvexError("Les inscriptions sont fermées : demande une invitation.");
+      // Compte créé mais bloqué tant qu'un super-administrateur ne l'a pas validé
+      await ctx.db.insert("accountFlags", { userId, suspended: false, pending: true, requestedAt: Date.now(), updatedAt: Date.now() });
     },
   },
 });

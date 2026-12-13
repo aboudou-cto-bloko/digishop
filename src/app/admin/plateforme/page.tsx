@@ -51,6 +51,8 @@ export default function PlatformPage() {
         <Stat label="Boutiques" value={t.stores} hint={`${t.activeStores} en ligne`} />
       </div>
 
+      <Requests rows={data.requests} />
+
       <div className="grid gap-6 lg:grid-cols-2 [&>*]:min-w-0">
         <SignupsCard open={data.signupsOpen} />
         <CreateAccountCard />
@@ -86,10 +88,10 @@ function SignupsCard({ open }: { open: boolean }) {
   const set = useMutation(api.platform.setSignupsOpen);
   const [busy, setBusy] = useState(false);
   return (
-    <Card title="Inscriptions" desc="Quand elles sont ouvertes, n'importe qui peut créer son compte Chairow depuis la page de connexion.">
+    <Card title="Demandes d'inscription" desc="Ouvertes : n'importe qui peut demander un compte depuis la page de connexion ; il reste bloqué jusqu'à ta validation. Fermées : comptes sur invitation seulement.">
       <div className="flex flex-wrap items-center gap-3">
         <span className={cn("inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-sm font-semibold", open ? "bg-[var(--success-bg)] text-[var(--success-fg)]" : "bg-[#fef3c7] text-[#92400e]")}>
-          {open ? <Check className="size-4" /> : <Pause className="size-4" />} {open ? "Ouvertes" : "Fermées (invitation seulement)"}
+          {open ? <Check className="size-4" /> : <Pause className="size-4" />} {open ? "Acceptées" : "Fermées (invitation seulement)"}
         </span>
         <button
           type="button"
@@ -106,7 +108,7 @@ function SignupsCard({ open }: { open: boolean }) {
           }}
           className="h-11 rounded-xl bg-foreground px-4 text-sm font-semibold text-background disabled:opacity-60"
         >
-          {open ? "Fermer les inscriptions" : "Ouvrir les inscriptions"}
+          {open ? "Ne plus accepter de demandes" : "Accepter les demandes"}
         </button>
       </div>
     </Card>
@@ -187,6 +189,67 @@ function CreateAccountCard() {
         </form>
       )}
     </Card>
+  );
+}
+
+/** Demandes d'inscription en attente : valider ouvre le compte, refuser le supprime. */
+function Requests({ rows }: { rows: { id: Id<"users">; email: string; requestedAt: number }[] }) {
+  const approve = useMutation(api.platform.approveAccount);
+  const reject = useMutation(api.platform.rejectAccount);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<string | null>(null);
+  const run = async (id: string, fn: () => Promise<unknown>, ok: string) => {
+    setBusy(id);
+    try {
+      await fn();
+      toast.success(ok);
+    } catch (e) {
+      toast.error(errorMessage(e));
+    } finally {
+      setBusy(null);
+      setConfirm(null);
+    }
+  };
+  return (
+    <section className={cn("rounded-3xl p-5 sm:p-6", rows.length ? "bg-[#fef3c7]/60" : "border border-border")}>
+      <h2 className="text-lg font-semibold">Comptes à valider ({rows.length})</h2>
+      {rows.length === 0 ? (
+        <p className="mt-1 text-sm text-muted-foreground">Aucune demande en attente. Les nouvelles demandes apparaissent ici.</p>
+      ) : (
+        <ul className="mt-3 divide-y divide-border/70">
+          {rows.map((r) => (
+            <li key={r.id} className="flex flex-wrap items-center gap-3 py-3">
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-semibold">{r.email}</p>
+                <p className="text-xs text-muted-foreground">Demande du {new Date(r.requestedAt).toLocaleString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</p>
+              </div>
+              <button
+                type="button"
+                disabled={busy === r.id}
+                onClick={() => run(r.id, () => approve({ userId: r.id }), `Compte ${r.email} validé.`)}
+                className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-foreground px-4 text-sm font-semibold text-background disabled:opacity-60"
+              >
+                {busy === r.id ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />} Valider
+              </button>
+              {confirm === r.id ? (
+                <button
+                  type="button"
+                  disabled={busy === r.id}
+                  onClick={() => run(r.id, () => reject({ userId: r.id }), "Demande refusée, compte supprimé.")}
+                  className="h-10 rounded-xl bg-destructive px-4 text-sm font-semibold text-white disabled:opacity-60"
+                >
+                  Confirmer le refus
+                </button>
+              ) : (
+                <button type="button" onClick={() => setConfirm(r.id)} className="h-10 rounded-xl px-4 text-sm font-semibold text-destructive hover:bg-destructive/10">
+                  Refuser
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 

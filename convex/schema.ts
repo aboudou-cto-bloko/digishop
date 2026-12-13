@@ -83,14 +83,16 @@ export default defineSchema({
 
   // Réglages de la plateforme (une seule ligne) : gérés par les super-administrateurs (SUPERADMIN_EMAILS)
   platform: defineTable({
-    signupsOpen: v.boolean(), // inscription libre depuis /login ; sinon sur invitation seulement
+    signupsOpen: v.boolean(), // demandes d'inscription acceptées depuis /login (validées une par une) ; sinon invitation seulement
     updatedAt: v.number(),
   }),
 
-  // Compte suspendu par un super-administrateur (plus d'accès au dashboard, sessions coupées)
+  // État d'un compte : inscription en attente de validation par un super-administrateur, ou suspendu
   accountFlags: defineTable({
     userId: v.id("users"),
     suspended: v.boolean(),
+    pending: v.optional(v.boolean()), // inscrit depuis /login, pas encore validé
+    requestedAt: v.optional(v.number()),
     note: v.optional(v.string()),
     updatedAt: v.number(),
   }).index("by_user", ["userId"]),
