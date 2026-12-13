@@ -28,6 +28,46 @@ async function withCover(ctx: QueryCtx, p: Doc<"products">) {
 }
 
 /** Version publique : jamais les storageId des fichiers livrables. */
+/** Pack : produits inclus (même boutique, publiés ou non, jamais un autre pack ni lui-même). */
+async function checkBundle(ctx: MutationCtx, storeId: Id<"stores">, id: Id<"products">, ids: Id<"products">[] | null) {
+  if (!ids || ids.length === 0) return undefined;
+  const unique = [...new Set(ids)].filter((x) => x !== id);
+  if (unique.length > 20) throw new ConvexError("20 produits maximum dans un pack.");
+  for (const pid of unique) {
+    const item = await ctx.db.get(pid);
+    if (!item || item.storeId !== storeId) throw new ConvexError("Produit du pack introuvable dans cette boutique.");
+    if (item.bundle?.length) throw new ConvexError(`« ${item.title} » est déjà un pack : on ne met pas un pack dans un pack.`);
+  }
+  return unique.length ? unique : undefined;
+}
+
+async function bundleItems(ctx: QueryCtx, p: Doc<"products">) {
+  const out: { title: string; slug: string; price: number; coverUrl: string | null; fileCount: number; published: boolean }[] = [];
+  for (const pid of p.bundle ?? []) {
+    const item = await ctx.db.get(pid);
+    if (!item || item.storeId !== p.storeId) continue;
+    out.push({
+      title: item.title,
+      slug: item.slug,
+      price: item.price,
+      coverUrl: item.coverId ? await ctx.storage.getUrl(item.coverId) : null,
+      fileCount: item.files.length,
+      published: item.status === "published",
+    });
+  }
+  return out;
+}
+
+/** Avis d'acheteurs publiés (30 plus récents), au format des témoignages + « achat vérifié ». */
+async function verifiedReviews(ctx: QueryCtx, productId: Id<"products">) {
+  const rows = await ctx.db
+    .query("reviews")
+    .withIndex("by_product_status", (q) => q.eq("productId", productId).eq("status", "published"))
+    .order("desc")
+    .take(30);
+  return rows.map((r) => ({ id: r._id as string, name: r.name, rating: r.rating, text: r.text, photoUrl: null, verified: true as const }));
+}
+
 async function publicShape(ctx: QueryCtx, p: Doc<"products"> & { coverUrl: string | null }) {
   let orderBump = null;
   if (p.orderBump) {
@@ -85,6 +125,8 @@ async function publicShape(ctx: QueryCtx, p: Doc<"products"> & { coverUrl: strin
     countries: p.countries ?? [],
     cta: p.cta ?? null,
     category: p.category ?? null,
+    bundleItems: await bundleItems(ctx, p),
+    verifiedReviews: await verifiedReviews(ctx, p._id),
     seoTitle: p.seoTitle,
     seoDescription: p.seoDescription,
     updatedAt: p.updatedAt,
@@ -232,6 +274,7 @@ export const productUpdateFields = {
     stockLimit: v.optional(v.union(v.number(), v.null())),
     cta: v.optional(v.string()),
     category: v.optional(v.string()),
+    bundle: v.optional(v.union(v.array(v.id("products")), v.null())),
 };
 export type ProductUpdateArgs = ObjectType<typeof productUpdateFields>;
 
@@ -259,6 +302,7 @@ export async function applyProductUpdate(ctx: MutationCtx, storeId: Id<"stores">
     if (args.title !== undefined) patch.title = args.title.trim() || p.title;
     if (args.slug !== undefined) patch.slug = await uniqueSlug(ctx, storeId, args.slug, id);
     if (args.tagline !== undefined) patch.tagline = args.tagline.trim() || undefined;
+    if (args.bundle !== undefined) patch.bundle = await checkBundle(ctx, storeId, id, args.bundle);
     if (args.category !== undefined) patch.category = args.category.trim().replace(/\s+/g, " ").slice(0, 40) || undefined;
     if (args.description !== undefined) patch.description = args.description;
     if (args.price !== undefined) patch.price = args.price;
@@ -362,7 +406,7 @@ export const setStatus = mutation({
     if (status === "published") {
       const missing: string[] = [];
       if (p.price < 200) missing.push("un prix (200 F CFA minimum)");
-      if (p.files.length === 0) missing.push("au moins un fichier à livrer");
+      if (p.files.length === 0 && !p.bundle?.length) missing.push("au moins un fichier à livrer (ou des produits dans le pack)");
       if (missing.length) {
         throw new ConvexError(`Pour publier, ajoute ${missing.join(" et ")}.`);
       }

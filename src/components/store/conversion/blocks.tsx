@@ -1,7 +1,7 @@
-import { ChevronDown, ShieldCheck, Star } from "lucide-react";
+import { BadgeCheck, ChevronDown, ShieldCheck, Star } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-type Testimonial = { id: string; name: string; city?: string; rating: number; text: string; photoUrl: string | null };
+type Testimonial = { id: string; name: string; city?: string; rating: number; text: string; photoUrl: string | null; verified?: boolean };
 
 export function Stars({ value, className }: { value: number; className?: string }) {
   return (
@@ -43,7 +43,13 @@ export function Testimonials({ items }: { items: Testimonial[] }) {
               )}
               <span className="text-sm">
                 <span className="block font-semibold">{t.name}</span>
-                {t.city && <span className="block text-muted-foreground">{t.city}</span>}
+                {t.verified ? (
+                  <span className="flex items-center gap-1 text-[var(--success-fg)]">
+                    <BadgeCheck className="size-3.5" /> Achat vérifié
+                  </span>
+                ) : (
+                  t.city && <span className="block text-muted-foreground">{t.city}</span>
+                )}
               </span>
             </figcaption>
           </figure>
@@ -84,5 +90,38 @@ export function Guarantee({ text }: { text: string }) {
         <p className="text-sm text-foreground/80">{text}</p>
       </div>
     </div>
+  );
+}
+
+/** Pack : liste des produits inclus (le client reçoit tous leurs fichiers). */
+export function BundleList({ items }: { items: { title: string; price: number; coverUrl: string | null; fileCount: number }[] }) {
+  if (items.length === 0) return null;
+  const total = items.reduce((a, i) => a + i.price, 0);
+  return (
+    <section className="border-t border-border pt-6 sm:rounded-[28px] sm:border-0 sm:bg-card sm:p-8" aria-labelledby="pack">
+      <h2 id="pack" className="text-xl font-bold">
+        Ce pack contient {items.length} produit{items.length > 1 ? "s" : ""}
+      </h2>
+      <ul className="mt-4 space-y-2.5">
+        {items.map((i) => (
+          <li key={i.title} className="flex items-center gap-3 rounded-2xl bg-surface p-3">
+            {i.coverUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={i.coverUrl} alt="" className="size-12 shrink-0 rounded-xl object-cover" />
+            ) : (
+              <span className="size-12 shrink-0 rounded-xl bg-card" />
+            )}
+            <span className="min-w-0 flex-1">
+              <span className="line-clamp-2 block font-semibold">{i.title}</span>
+              <span className="block text-sm text-muted-foreground">
+                {i.fileCount} fichier{i.fileCount > 1 ? "s" : ""}
+                {i.price ? ` · vendu seul ${i.price.toLocaleString("fr-FR")} F CFA` : ""}
+              </span>
+            </span>
+          </li>
+        ))}
+      </ul>
+      {total > 0 && <p className="mt-3 text-sm text-muted-foreground">Valeur des produits achetés séparément : {total.toLocaleString("fr-FR")} F CFA.</p>}
+    </section>
   );
 }

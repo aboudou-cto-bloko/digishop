@@ -185,7 +185,7 @@ export const page = query({
       compareAtPrice: p.compareAtPrice,
       promo: p.promo ?? null,
       coverUrl: p.coverId ? await ctx.storage.getUrl(p.coverId) : null,
-      fileCount: p.files.length,
+      fileCount: p.files.length + (await Promise.all((p.bundle ?? []).map(async (id) => (await ctx.db.get(id))?.files.length ?? 0))).reduce((x, y) => x + y, 0),
       soldOut: p.stockLimit !== undefined && p.salesCount >= p.stockLimit,
       bump,
       countries: p.countries ?? [],

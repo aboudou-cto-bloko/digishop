@@ -55,6 +55,7 @@ import type * as purchases from "../purchases.js";
 import type * as push from "../push.js";
 import type * as pushNode from "../pushNode.js";
 import type * as recovery from "../recovery.js";
+import type * as reviews from "../reviews.js";
 import type * as routing from "../routing.js";
 import type * as sales from "../sales.js";
 import type * as seo from "../seo.js";
@@ -118,6 +119,7 @@ declare const fullApi: ApiFromModules<{
   push: typeof push;
   pushNode: typeof pushNode;
   recovery: typeof recovery;
+  reviews: typeof reviews;
   routing: typeof routing;
   sales: typeof sales;
   seo: typeof seo;

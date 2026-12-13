@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { useEffect, useRef, useState } from "react";
-import { Check, CircleAlert, Download, FileText, Headphones, Loader2, Mail, RefreshCw, ShieldBan, Smartphone, Video } from "lucide-react";
+import { Check, CircleAlert, Star, Download, FileText, Headphones, Loader2, Mail, RefreshCw, ShieldBan, Smartphone, Video } from "lucide-react";
 import { api } from "../../../../../convex/_generated/api";
 import { errorMessage, fileSize, waLink } from "@/lib/format";
 import { formatMoney, normalizePhone } from "@/lib/geo";
@@ -215,6 +215,7 @@ export function ThankYou({ saleId, accessKey, whatsapp, supportEmail }: { saleId
           Un email avec ce lien a été envoyé à <strong>{sale.customerEmail}</strong>. Garde-le : tu pourras re-télécharger à tout moment. Pense à vérifier tes spams.
         </span>
       </div>
+      <ReviewForm saleId={saleId} accessKey={accessKey} />
       {!sale.customerPhone && <PhoneAsk saleId={saleId} accessKey={accessKey} />}
       <Support whatsapp={whatsapp} supportEmail={supportEmail} />
     </Shell>
@@ -222,6 +223,91 @@ export function ThankYou({ saleId, accessKey, whatsapp, supportEmail }: { saleId
 }
 
 /** Numéro WhatsApp demandé après l'achat : facultatif, pour le suivi et l'aide si besoin. */
+function ReviewForm({ saleId, accessKey }: { saleId: string; accessKey: string }) {
+  const mine = useQuery(api.reviews.mine, { saleId, key: accessKey });
+  const submit = useMutation(api.reviews.submit);
+  const [rating, setRating] = useState(0);
+  const [text, setText] = useState("");
+  const [name, setName] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  if (!mine?.canReview) return null;
+  const done = mine.review && !editing;
+  if (done) {
+    return (
+      <div className="mt-5 flex items-start gap-3 rounded-2xl bg-[var(--success-bg)] p-4 text-sm text-[var(--success-fg)]">
+        <Check className="mt-0.5 size-5 shrink-0" />
+        <span className="flex-1">Merci pour ton avis ({mine.review!.rating}/5) : il aide les prochains acheteurs.</span>
+        <button
+          type="button"
+          className="font-semibold underline"
+          onClick={() => {
+            setRating(mine.review!.rating);
+            setText(mine.review!.text);
+            setName(mine.review!.name);
+            setEditing(true);
+          }}
+        >
+          Modifier
+        </button>
+      </div>
+    );
+  }
+
+  const send = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!rating) return setError("Choisis une note.");
+    setError(null);
+    setSaving(true);
+    try {
+      await submit({ saleId, key: accessKey, rating, text, name: name ?? mine.name });
+      setEditing(false);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <form onSubmit={send} noValidate className="mt-5 space-y-3 rounded-2xl border border-border p-4">
+      <p className="font-semibold">Ton avis sur ce produit</p>
+      <p className="text-sm text-muted-foreground">Publié sur la page du produit avec la mention « Achat vérifié ». Tu peux le donner maintenant ou revenir plus tard avec le lien de ton email.</p>
+      <div className="flex gap-1" role="radiogroup" aria-label="Note">
+        {[1, 2, 3, 4, 5].map((i) => (
+          <button key={i} type="button" role="radio" aria-checked={rating === i} aria-label={`${i} sur 5`} onClick={() => setRating(i)} className="p-1">
+            <Star className={`size-7 ${i <= rating ? "fill-[#f5a524] text-[#f5a524]" : "fill-[#e3e5e3] text-[#e3e5e3]"}`} />
+          </button>
+        ))}
+      </div>
+      <textarea
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        rows={3}
+        maxLength={1000}
+        placeholder="Qu'est-ce que ce produit t'a apporté ?"
+        className="w-full rounded-xl border border-border bg-card px-4 py-3 text-base outline-none focus:ring-2 focus:ring-foreground/10"
+      />
+      <div className="flex gap-2">
+        <input
+          value={name ?? mine.name}
+          onChange={(e) => setName(e.target.value)}
+          maxLength={40}
+          aria-label="Nom affiché"
+          placeholder="Nom affiché"
+          className="h-12 min-w-0 flex-1 rounded-xl border border-border bg-card px-4 text-base outline-none focus:ring-2 focus:ring-foreground/10"
+        />
+        <button type="submit" disabled={saving} className="inline-flex h-12 items-center justify-center rounded-xl bg-foreground px-5 font-semibold text-background disabled:opacity-50">
+          {saving ? <Loader2 className="size-4 animate-spin" /> : "Publier"}
+        </button>
+      </div>
+      {error && <p className="text-sm font-medium text-destructive">{error}</p>}
+    </form>
+  );
+}
+
 function PhoneAsk({ saleId, accessKey }: { saleId: string; accessKey: string }) {
   const v = useVisitor();
   const addPhone = useMutation(api.sales.addPhone);
