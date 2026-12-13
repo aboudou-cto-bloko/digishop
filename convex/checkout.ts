@@ -64,6 +64,38 @@ const buyerSchema = z.object({
 
 type StartResult = { redirectUrl: string; saleId: string };
 
+/**
+ * Coordonnées laissées sans appuyer sur « Payer » : vente en attente marquée « lead ».
+ * Sans paiement dans l'heure, elle passe en abandon (notification, webhook, relances) ; si l'acheteur paie, la même vente est reprise.
+ */
+export const captureLead = action({
+  args: {
+    productId: v.id("products"),
+    name: v.string(),
+    email: v.string(),
+    phone: v.optional(v.string()),
+    context: contextV,
+  },
+  handler: async (ctx, args): Promise<{ ok: boolean }> => {
+    const parsed = buyerSchema.safeParse({ name: args.name, email: args.email, phone: args.phone || undefined });
+    if (!parsed.success) return { ok: false };
+    try {
+      await ctx.runMutation(internal.sales.createPending, {
+        productId: args.productId,
+        name: parsed.data.name,
+        email: parsed.data.email,
+        phone: parsed.data.phone?.replace(/\s/g, ""),
+        context: args.context,
+        lead: true,
+      });
+      return { ok: true };
+    } catch {
+      // Boutique fermée, pays non couvert, épuisé… : rien à capturer, l'acheteur verra le message en payant
+      return { ok: false };
+    }
+  },
+});
+
 export const start = action({
   args: {
     productId: v.id("products"),

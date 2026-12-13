@@ -50,6 +50,7 @@ export const createPending = internalMutation({
     currency: v.optional(v.string()),
     requestedMethod: v.optional(v.string()),
     context: contextV,
+    lead: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     const product = await ctx.db.get(args.productId);
@@ -126,9 +127,65 @@ export const createPending = internalMutation({
       await ctx.db.patch(customer._id, { name, phone: args.phone ?? customer.phone });
     }
 
+    // Coordonnées déjà laissées pour ce produit (moins d'une heure) : on reprend la même vente, jamais de doublon
+    const customerId = customer._id;
+    const previousLead = (
+      await ctx.db
+        .query("sales")
+        .withIndex("by_customer", (q) => q.eq("customerId", customerId))
+        .order("desc")
+        .take(20)
+    );
+    const recentForProduct = previousLead.filter((s) => s.productId === product._id);
+    // Capture arrivée juste après « Payer » (envois croisés) : la vraie tentative existe déjà, rien à créer
+    const justStarted = args.lead ? recentForProduct.find((s) => !s.lead && s._creationTime > Date.now() - 30 * 60_000) : undefined;
+    if (justStarted) {
+      return {
+        saleId: justStarted._id,
+        storeId,
+        baseUrl: storeUrl(store),
+        net: justStarted.net,
+        amount: justStarted.charged?.amount ?? justStarted.net,
+        currency: justStarted.charged?.currency ?? "XOF",
+        accessKey: justStarted.accessKey,
+        number: justStarted.number,
+        productTitle: product.title,
+      };
+    }
+    const lead = recentForProduct.find((s) => s.lead && s.status === "pending" && !s.provider);
+    if (lead) {
+      await ctx.db.patch(lead._id, {
+        customerName: name,
+        customerPhone: args.phone ?? lead.customerPhone,
+        price: basePrice,
+        discount,
+        net,
+        bump,
+        charged,
+        requestedMethod: args.requestedMethod,
+        promoApplied: promo ? true : undefined,
+        couponId: coupon?._id,
+        couponCode: coupon?.code,
+        context: args.context,
+        lead: args.lead ? true : undefined,
+      });
+      return {
+        saleId: lead._id,
+        storeId,
+        baseUrl: storeUrl(store),
+        net,
+        amount: charged?.amount ?? net,
+        currency: charged?.currency ?? "XOF",
+        accessKey: lead.accessKey,
+        number: lead.number,
+        productTitle: product.title,
+      };
+    }
+
     const saleId = await ctx.db.insert("sales", {
       storeId,
       number: saleNumber(),
+      ...(args.lead ? { lead: true } : {}),
       productId: product._id,
       customerId: customer._id,
       productTitle: product.title,

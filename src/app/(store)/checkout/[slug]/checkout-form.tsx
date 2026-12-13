@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useMutation, useQuery } from "convex/react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Check, ChevronDown, Gift, Loader2, Lock, X } from "lucide-react";
 import { getCountryCallingCode, type CountryCode } from "libphonenumber-js";
 import { z } from "zod";
@@ -15,7 +15,7 @@ import { CountryBadge } from "@/components/store/country-badge";
 import { track, sessionKey, type CheckoutError } from "@/lib/track";
 import { captureAttribution, deviceLabel, fbTrack, metaCookies, newEventId, ttTrack, visitorId } from "@/lib/tracking";
 import { cn } from "@/lib/utils";
-import { startCheckout } from "../actions";
+import { captureLead, startCheckout } from "../actions";
 
 type Product = {
   _id: Id<"products">;
@@ -245,6 +245,32 @@ export function CheckoutForm({
     const err = onlyIfFilled && !value.trim() ? undefined : fieldError(field, value);
     setErrors((cur) => (cur[field] === err ? cur : { ...cur, [field]: err }));
   };
+  // Coordonnées laissées sans « Payer » : envoyées une fois par combinaison nom/email/numéro, pour la relance
+  const leadSent = useRef<string | null>(null);
+  const sendLead = () => {
+    if (!baseSchema.safeParse({ name, email }).success) return;
+    const tel = normalizePhone(phone, v.country);
+    const key = `${name.trim()}|${email.trim().toLowerCase()}|${tel?.e164 ?? ""}`;
+    if (leadSent.current === key) return;
+    leadSent.current = key;
+    const attr = captureAttribution();
+    void captureLead({
+      productId: product._id,
+      name: name.trim(),
+      email: email.trim(),
+      phone: tel?.e164,
+      context: {
+        lang: navigator.language?.slice(0, 2),
+        device: deviceLabel(navigator.userAgent),
+        referrer: attr.referrer,
+        utmSource: attr.utmSource,
+        utmCampaign: attr.utmCampaign,
+        country: v.country,
+        sessionKey: sessionKey(),
+        ...metaCookies(attr),
+      },
+    }).catch(() => undefined);
+  };
   const emailFix = suggestEmail(email);
   const phoneHasDigits = phone.replace(/\D/g, "").length > dialPrefix(v.country).replace(/\D/g, "").length;
 
@@ -380,6 +406,7 @@ export function CheckoutForm({
             onBlur={(e) => {
               fieldDone("name")(e);
               checkField("name", name, true);
+              sendLead();
             }}
             autoComplete="name"
             autoCapitalize="words"
@@ -404,6 +431,7 @@ export function CheckoutForm({
             onBlur={(e) => {
               fieldDone("email")(e);
               checkField("email", email, true);
+              sendLead();
             }}
             autoComplete="email"
             autoCapitalize="off"
@@ -452,6 +480,7 @@ export function CheckoutForm({
             onBlur={(e) => {
               fieldDone("phone")(e);
               checkField("phone", phone, true);
+              sendLead();
             }}
             autoComplete="tel"
             enterKeyHint="done"
@@ -620,7 +649,8 @@ export function CheckoutForm({
         </div>
         <p className="flex items-start justify-center gap-2 text-center text-sm text-muted-foreground">
           <Lock className="mt-0.5 size-4 shrink-0" />
-          {total === 0 ? "Aucun paiement requis." : "Paiement sécurisé : Mobile Money ou carte bancaire."}
+          {total === 0 ? "Aucun paiement requis." : "Paiement sécurisé : Mobile Money ou carte bancaire."}{" "}
+          Tes coordonnées servent à ta commande : si le paiement n&apos;aboutit pas, le vendeur peut te recontacter.
         </p>
         {legal.cgv && (
           <p className="text-center text-xs leading-relaxed text-muted-foreground">

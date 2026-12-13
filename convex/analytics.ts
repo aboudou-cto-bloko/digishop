@@ -117,12 +117,15 @@ function summarize(sales: Doc<"sales">[]) {
   const revenue = paid.reduce((a, s) => a + s.net, 0);
   const failed = sales.filter((s) => s.status === "failed");
   const abandoned = sales.filter((s) => s.status === "abandoned");
-  const attempts = paid.length + failed.length + abandoned.length;
+  // Coordonnées laissées sans « Payer » : comptées comme contacts, pas comme tentatives de paiement
+  const started = sales.filter((s) => !s.lead);
+  const attempts = paid.length + failed.length + abandoned.filter((s) => !s.lead).length;
   return {
     revenue,
     paidCount: paid.length,
     avgBasket: paid.length ? Math.round(revenue / paid.length) : 0,
-    totalSales: sales.length,
+    totalSales: started.length,
+    contacts: sales.length,
     failedCount: failed.length,
     abandonedCount: abandoned.length,
     lostRevenue: [...failed, ...abandoned].reduce((a, s) => a + s.net, 0),
@@ -287,6 +290,7 @@ export const overview = query({
       funnel: [
         { step: "Visiteurs", value: visitors },
         { step: "Checkout ouvert", value: checkoutVisitors },
+        { step: "Coordonnées laissées", value: cur.contacts },
         { step: "Paiement lancé", value: cur.totalSales },
         { step: "Ventes réglées", value: cur.paidCount },
       ],

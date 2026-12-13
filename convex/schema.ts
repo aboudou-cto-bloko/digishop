@@ -145,6 +145,7 @@ export default defineSchema({
   sales: defineTable({
     storeId: v.id("stores"),
     number: v.string(),
+    lead: v.optional(v.boolean()), // coordonnées laissées sans appuyer sur « Payer » (relancée comme un abandon)
     productId: v.id("products"),
     customerId: v.id("customers"),
     // Copies figées au moment de l'achat : le dashboard reste juste même si le produit change
