@@ -52,6 +52,7 @@ const TITLES: [string, string][] = [
   ["/admin/parametres", "Paramètres"],
   ["/admin/plus", "Plus"],
   ["/admin/compte", "Mon compte"],
+  ["/admin/plateforme", "Plateforme"],
   ["/admin", "Aperçu"],
 ];
 

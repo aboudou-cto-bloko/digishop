@@ -56,6 +56,7 @@ export function CountryBadge({ labeled = false }: { labeled?: boolean }) {
                   onClick={() => {
                     v.setCountry(c.code);
                     setOpen(false);
+                    setQ(""); // la recherche repart à zéro à la prochaine ouverture
                   }}
                   className={cn(
                     "flex min-h-11 w-full items-center gap-3 rounded-xl px-2.5 text-left text-[0.95rem] hover:bg-surface",
