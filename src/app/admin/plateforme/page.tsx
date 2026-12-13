@@ -256,6 +256,58 @@ function Requests({ rows }: { rows: { id: Id<"users">; email: string; requestedA
   );
 }
 
+/** Remet le solde retirable d'une boutique au solde réel (retraits faits directement sur SasPay). */
+function AdjustBalance({ storeId, name, available }: { storeId: Id<"stores">; name: string; available: number }) {
+  const adjust = useMutation(api.platform.adjustBalance);
+  const [open, setOpen] = useState(false);
+  const [keep, setKeep] = useState("");
+  const [busy, setBusy] = useState(false);
+  if (!open) {
+    return (
+      <div className="flex flex-col items-end">
+        <Money value={available} className="font-semibold" />
+        <button type="button" onClick={() => { setOpen(true); setKeep(String(available)); }} className="text-xs font-semibold underline underline-offset-2">
+          Ajuster au solde réel
+        </button>
+      </div>
+    );
+  }
+  const value = Math.floor(Number(keep.replace(/\s/g, "")) || 0);
+  return (
+    <div className="flex min-w-56 flex-col items-end gap-1.5">
+      <label className="text-xs text-muted-foreground">Solde réellement disponible (F CFA)</label>
+      <input inputMode="numeric" value={keep} onChange={(e) => setKeep(e.target.value.replace(/[^\d]/g, ""))} className="h-9 w-32 rounded-lg border border-border px-2 text-right font-semibold" />
+      <p className="max-w-56 text-right text-xs text-muted-foreground">
+        {available - value > 0 ? `${new Intl.NumberFormat("fr-FR").format(available - value)} F CFA seront marqués « déjà retirés sur SasPay ».` : "Le solde ne peut que baisser."}
+      </p>
+      <div className="flex gap-1.5">
+        <button type="button" onClick={() => setOpen(false)} className="h-8 rounded-lg px-2 text-xs font-semibold hover:bg-surface">
+          Annuler
+        </button>
+        <button
+          type="button"
+          disabled={busy || value >= available}
+          onClick={async () => {
+            setBusy(true);
+            try {
+              const r = await adjust({ storeId, keep: value });
+              toast.success(`${name} : solde retirable ${new Intl.NumberFormat("fr-FR").format(r.available)} F CFA.`);
+              setOpen(false);
+            } catch (e) {
+              toast.error(errorMessage(e));
+            } finally {
+              setBusy(false);
+            }
+          }}
+          className="h-8 rounded-lg bg-foreground px-3 text-xs font-semibold text-background disabled:opacity-50"
+        >
+          {busy ? "…" : "Confirmer"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 type PayoutRowP = {
   id: Id<"payouts">;
   createdAt: number;
@@ -495,6 +547,7 @@ type StoreRowP = {
   ownerSuspended: boolean;
   logoUrl: string | null;
   published: number;
+  available: number;
   sales: number;
   revenue: number;
   sales30: number;
@@ -525,6 +578,7 @@ function Stores({ rows }: { rows: StoreRowP[] }) {
               <th className="px-4 py-3 text-right font-medium">Produits</th>
               <th className="px-4 py-3 text-right font-medium">30 jours</th>
               <th className="px-4 py-3 text-right font-medium">Total</th>
+              <th className="px-4 py-3 text-right font-medium">Solde retirable</th>
               <th className="px-4 py-3 text-right font-medium">Actions</th>
             </tr>
           </thead>
@@ -566,6 +620,9 @@ function Stores({ rows }: { rows: StoreRowP[] }) {
                 <td className="px-4 py-3 text-right">
                   <Money value={r.revenue} className="font-semibold" />
                   <span className="block text-xs text-muted-foreground">{r.sales} ventes</span>
+                </td>
+                <td className="px-4 py-3 text-right">
+                  <AdjustBalance storeId={r.id} name={r.name} available={r.available} />
                 </td>
                 <td className="px-4 py-3">
                   <div className="flex justify-end gap-1.5">
