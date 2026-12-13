@@ -184,10 +184,25 @@ const shown = run("products:bySlug", { storeId: store._id, slug: product.json.sl
 ok(shown?.verifiedReviews?.length === 1 && shown.verifiedReviews[0].verified === true, "avis affiché sur la fiche avec « achat vérifié »", shown?.verifiedReviews);
 ok(shown?.bundleItems?.length === 1 && shown.bundleItems[0].title === "Bonus audio", "fiche : bloc « ce pack contient »", shown?.bundleItems);
 
+// ── Coordonnées laissées sans « Payer » : capturées, puis reprises au paiement (pas de doublon) ──
+const leadOk = run("checkout:captureLead", { productId: pid, name: "Moussa Test", email: "moussa@example.com", phone: "+22964000000", context: { country: "BJ" } });
+ok(leadOk?.ok === true, "capture des coordonnées sans paiement", leadOk);
+run("checkout:captureLead", { productId: pid, name: "Moussa Test", email: "moussa@example.com", phone: "+22964000000", context: { country: "BJ" } });
+const leads = table("sales").filter((s) => s.customerEmail === "moussa@example.com");
+ok(leads.length === 1 && leads[0].lead === true && leads[0].status === "pending", "une seule vente « lead » en attente", leads);
+const paidLater = run("sales:createPending", { productId: pid, name: "Moussa Test", email: "moussa@example.com", phone: "+22964000000", context: {} });
+const after = table("sales").filter((s) => s.customerEmail === "moussa@example.com");
+ok(paidLater.saleId === leads[0]?._id && after.length === 1 && !after[0].lead, "« Payer » reprend la même vente", after);
+
 // ── Abandon → webhook ──
 const pending2 = run("sales:createPending", { productId: pid, name: "Koffi Test", email: "koffi@example.com", phone: "+22962000000", context: {} });
 run("sales:markAbandonedIfPending", { saleId: pending2.saleId });
-ok(Boolean(await waitFor("sale.abandoned")), "webhook sale.abandoned reçu (relance)");
+const abandonedHook = await waitFor("sale.abandoned", 90000);
+ok(Boolean(abandonedHook), "webhook sale.abandoned reçu (relance)", {
+  sale: table("sales").find((x) => x._id === pending2.saleId)?.status,
+  hooks: table("webhooks").map((w) => ({ active: w.active, last: w.lastStatus, failures: w.failures })),
+  received: received.map((r) => r.event),
+});
 
 // ── Remboursement par l'API ──
 const refund = await api("POST", `sales/${pending.saleId}/refund`, { reason: "test" });

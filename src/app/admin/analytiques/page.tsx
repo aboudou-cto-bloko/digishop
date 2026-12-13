@@ -338,7 +338,7 @@ function HBars({ rows, empty }: { rows: { label: string; value: number; display:
 
 // Palette validée (dataviz/validate_palette.js, surface blanche) : bleu → violet → orange → vert.
 // Le vert est à 2,8:1 sur blanc : les valeurs sont donc écrites dans des pastilles, jamais en couleur sur couleur.
-const FUNNEL_COLORS = ["#2a78d6", "#4a3aa7", "#eb6834", "#1baf7a"];
+const FUNNEL_COLORS = ["#2a78d6", "#4a3aa7", "#c0398a", "#eb6834", "#1baf7a"];
 
 /** Entonnoir horizontal et curviligne : la bande se resserre en courbes douces d'une étape à l'autre. */
 function Funnel({ steps }: { steps: { step: string; value: number }[] }) {

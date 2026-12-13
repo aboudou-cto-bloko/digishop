@@ -74,3 +74,33 @@ export async function startCheckout(input: z.input<typeof inputSchema>): Promise
     return { ok: false, error: m?.[1] ?? "Le paiement n'a pas pu démarrer. Réessaie dans un instant." };
   }
 }
+
+const leadSchema = z.object({
+  productId: z.string().min(1),
+  name: z.string().max(80),
+  email: z.string().max(120),
+  phone: z.string().max(20).optional(),
+  context: inputSchema.shape.context,
+});
+
+/** Coordonnées laissées sans « Payer » : enregistrées pour la relance (jamais bloquant pour l'acheteur). */
+export async function captureLead(input: z.input<typeof leadSchema>): Promise<void> {
+  const parsed = leadSchema.safeParse(input);
+  if (!parsed.success) return;
+  const data = parsed.data;
+  const h = await headers();
+  const ip = (h.get("x-forwarded-for") ?? h.get("x-real-ip") ?? "").split(",")[0].trim() || undefined;
+  const ipCountry = h.get("x-vercel-ip-country") ?? h.get("cf-ipcountry") ?? undefined;
+  const country = [countryFromPhone(data.phone), data.context.country, ipCountry].find((c) => isCountryCode(c))?.toUpperCase();
+  try {
+    await fetchAction(api.checkout.captureLead, {
+      productId: data.productId as Id<"products">,
+      name: data.name,
+      email: data.email,
+      phone: data.phone || undefined,
+      context: { ...data.context, ip, userAgent: h.get("user-agent")?.slice(0, 300) ?? undefined, country },
+    });
+  } catch (err) {
+    console.error("[lead]", err instanceof Error ? err.message : err);
+  }
+}
