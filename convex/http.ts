@@ -238,7 +238,7 @@ function productFields(body: Record<string, unknown>) {
     title: "title", tagline: "tagline", description: "description", price: "price", compare_at_price: "compareAtPrice",
     cover_storage_id: "coverId", gallery: "gallery", files: "files", testimonials: "testimonials", faq: "faq", guarantee: "guarantee",
     promo: "promo", show_sales_count: "showSalesCount", countries: "countries", seo_title: "seoTitle", seo_description: "seoDescription",
-    preview_pages: "previewPages", stock_limit: "stockLimit", cta: "cta", slug: "slug", category: "category",
+    preview_pages: "previewPages", stock_limit: "stockLimit", cta: "cta", slug: "slug", category: "category", bundle: "bundle",
   };
   const out: Record<string, unknown> = {};
   for (const [k, val] of Object.entries(body)) if (map[k] && val !== undefined) out[map[k]] = val;

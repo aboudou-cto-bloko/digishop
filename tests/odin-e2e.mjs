@@ -153,6 +153,37 @@ const sales = await api("GET", `sales?store_id=${store._id}&status=paid`);
 ok(sales.status === 200 && sales.json.data.length === 1, "GET /sales (réglées)", sales);
 ok((await api("GET", `sales?store_id=${store._id}`, null, OTHER_KEY)).status === 400, "autre compte : ventes refusées");
 
+// ── Pack (bundle) : l'achat livre aussi les fichiers des produits inclus ──
+const bonus = await api("POST", "products", { store_id: store._id, title: "Bonus audio", price: 1500 });
+const bonusFile = await upload(Buffer.from("Bonus"), "text/plain");
+await api("POST", `products/${bonus.json.id}`, { files: [{ storageId: bonusFile, name: "bonus.txt", size: 5, mime: "text/plain" }] });
+const packed = await api("POST", `products/${pid}`, { bundle: [bonus.json.id] });
+ok(packed.status === 200 && packed.json.bundle?.[0] === bonus.json.id, "pack : produit inclus enregistré", packed);
+ok((await api("POST", `products/${bonus.json.id}`, { bundle: [pid] })).status === 400, "pack dans un pack refusé");
+const pending3 = run("sales:createPending", { productId: pid, name: "Ines Test", email: "ines@example.com", phone: "+22963000000", context: {} });
+run("sales:markPaid", { saleId: pending3.saleId, method: "Test" });
+const key3 = table("sales").find((s) => s._id === pending3.saleId)?.accessKey;
+const ty = run("sales:forThankYou", { saleId: pending3.saleId, key: key3 });
+ok(ty?.files?.length === 2 && ty.files.some((f) => f.name.includes("bonus.txt")), "pack : la page de téléchargement livre les 2 fichiers", ty?.files);
+const dl = await fetch(`${SITE}/download?s=${pending3.saleId}&k=${key3}&f=${ty?.files?.find((f) => f.name.includes("bonus"))?.index}`, { redirect: "manual" });
+ok(dl.status < 400, "pack : le fichier inclus se télécharge", dl.status);
+
+// ── Avis client vérifié ──
+let refused = false;
+try {
+  run("reviews:submit", { saleId: pending3.saleId, key: "mauvaise", rating: 5, text: "Très bon produit merci", name: "Ines" });
+} catch {
+  refused = true;
+}
+ok(refused, "avis : lien d'achat invalide refusé");
+run("reviews:submit", { saleId: pending3.saleId, key: key3, rating: 4, text: "Très bon guide, clair et utile.", name: "Ines" });
+run("reviews:submit", { saleId: pending3.saleId, key: key3, rating: 5, text: "Très bon guide, clair et utile !", name: "Ines" });
+const mine = run("reviews:mine", { saleId: pending3.saleId, key: key3 });
+ok(mine?.review?.rating === 5, "avis : un seul avis par achat, modifiable", mine);
+const shown = run("products:bySlug", { storeId: store._id, slug: product.json.slug });
+ok(shown?.verifiedReviews?.length === 1 && shown.verifiedReviews[0].verified === true, "avis affiché sur la fiche avec « achat vérifié »", shown?.verifiedReviews);
+ok(shown?.bundleItems?.length === 1 && shown.bundleItems[0].title === "Bonus audio", "fiche : bloc « ce pack contient »", shown?.bundleItems);
+
 // ── Abandon → webhook ──
 const pending2 = run("sales:createPending", { productId: pid, name: "Koffi Test", email: "koffi@example.com", phone: "+22962000000", context: {} });
 run("sales:markAbandonedIfPending", { saleId: pending2.saleId });

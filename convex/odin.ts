@@ -335,6 +335,7 @@ function productOut(p: Doc<"products">, store: Doc<"stores">) {
     price: p.price,
     compare_at_price: p.compareAtPrice ?? null,
     category: p.category ?? null,
+    bundle: p.bundle ?? [],
     sales_count: p.salesCount,
     files: p.files.map((f) => ({ name: f.name, size: f.size, mime: f.mime })),
     has_cover: Boolean(p.coverId),
