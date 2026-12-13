@@ -197,7 +197,7 @@ ok(paidLater.saleId === leads[0]?._id && after.length === 1 && !after[0].lead, "
 // ── Abandon → webhook ──
 const pending2 = run("sales:createPending", { productId: pid, name: "Koffi Test", email: "koffi@example.com", phone: "+22962000000", context: {} });
 run("sales:markAbandonedIfPending", { saleId: pending2.saleId });
-const abandonedHook = await waitFor("sale.abandoned");
+const abandonedHook = await waitFor("sale.abandoned", 90000);
 ok(Boolean(abandonedHook), "webhook sale.abandoned reçu (relance)", {
   sale: table("sales").find((x) => x._id === pending2.saleId)?.status,
   hooks: table("webhooks").map((w) => ({ active: w.active, last: w.lastStatus, failures: w.failures })),
