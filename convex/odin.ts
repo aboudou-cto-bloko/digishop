@@ -400,7 +400,7 @@ export const apiSetStatus = internalMutation({
     const { p, store } = await ownedProduct(ctx, ownerId, productId);
     if (status === "published") {
       if (p.price < 200) throw new ConvexError("Pour publier, mets un prix (200 F CFA minimum).");
-      if (p.files.length === 0) throw new ConvexError("Pour publier, ajoute au moins un fichier à livrer.");
+      if (p.files.length === 0 && !p.bundle?.length) throw new ConvexError("Pour publier, ajoute au moins un fichier à livrer.");
     }
     await ctx.db.patch(p._id, { status, updatedAt: Date.now() });
     // Premier produit publié : la boutique en pause s'ouvre (elle ne pouvait pas avant).

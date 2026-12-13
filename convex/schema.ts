@@ -14,6 +14,22 @@ export default defineSchema({
   ...authTables,
 
   // Boutiques : un seul admin, plusieurs boutiques, mêmes clés Moneroo
+  // Avis laissés par les acheteurs (achat vérifié), un par vente ; le vendeur peut les masquer
+  reviews: defineTable({
+    storeId: v.id("stores"),
+    productId: v.id("products"),
+    saleId: v.id("sales"),
+    name: v.string(),
+    rating: v.number(),
+    text: v.string(),
+    status: v.union(v.literal("published"), v.literal("hidden")),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_product_status", ["productId", "status"])
+    .index("by_store", ["storeId"])
+    .index("by_sale", ["saleId"]),
+
   stores: defineTable({
     name: v.string(),
     slug: v.string(), // sous-domaine : slug.ROOT_DOMAIN
@@ -57,6 +73,7 @@ export default defineSchema({
     stockLimit: v.optional(v.number()), // nombre d'exemplaires en vente (absent = illimité)
     cta: v.optional(v.string()), // texte du bouton d'achat (absent = « Acheter maintenant »)
     category: v.optional(v.string()), // catégorie affichée en filtre sur la boutique (texte libre)
+    bundle: v.optional(v.array(v.id("products"))), // pack : l'achat donne aussi les fichiers de ces produits
     salesCount: v.number(),
     updatedAt: v.number(),
     // Conversion

@@ -42,6 +42,7 @@ const TITLES: [string, string][] = [
   ["/admin/ventes", "Ventes"],
   ["/admin/produits", "Produits"],
   ["/admin/clients", "Clients"],
+  ["/admin/avis", "Avis clients"],
   ["/admin/revenus", "Revenus"],
   ["/admin/analytiques", "Analytiques"],
   ["/admin/reductions", "Réductions"],

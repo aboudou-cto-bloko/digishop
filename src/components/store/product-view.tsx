@@ -3,7 +3,7 @@ import type { FunctionReturnType } from "convex/server";
 import type { api } from "../../../convex/_generated/api";
 import { effectivePrice } from "../../../convex/lib/pricing";
 import { fileSize, num, waLink } from "@/lib/format";
-import { Faq, Guarantee, Testimonials } from "./conversion/blocks";
+import { BundleList, Faq, Guarantee, Testimonials } from "./conversion/blocks";
 import { Countdown } from "./conversion/countdown";
 import { FilePreviewButton } from "./file-preview";
 import { BuyButton } from "./checkout-sheet";
@@ -57,8 +57,9 @@ export function ProductView({
   const { price, compareAt, promo } = effectivePrice(p, now);
   const checkoutHref = `/checkout/${p.slug}`;
   const soldOut = p.stock !== null && p.stock.left === 0;
-  const reviews = p.testimonials.length;
-  const rating = reviews ? p.testimonials.reduce((a, t) => a + t.rating, 0) / reviews : 0;
+  const allReviews = [...p.verifiedReviews, ...p.testimonials];
+  const reviews = allReviews.length;
+  const rating = reviews ? allReviews.reduce((a, t) => a + t.rating, 0) / reviews : 0;
   const kinds = [...new Set(p.files.map((f) => kind(f.mime, f.name)))];
   const totalPages = p.files.reduce((a, f) => a + (f.pages ?? 0), 0);
   const previews = p.files.filter((f) => f.previewUrl).length;
@@ -277,7 +278,8 @@ export function ProductView({
               ))}
             </ul>
 
-            <Testimonials items={p.testimonials} />
+            <BundleList items={p.bundleItems} />
+            <Testimonials items={allReviews} />
             {p.guarantee && <Guarantee text={p.guarantee} />}
             <Faq items={p.faq} />
           </div>

@@ -7,7 +7,7 @@ import { Ellipsis, Plus } from "lucide-react";
 import { NAV } from "./nav";
 import { cn } from "@/lib/utils";
 
-const MORE_PATHS = ["/admin/plus", "/admin/produits", "/admin/clients", "/admin/revenus", "/admin/reductions", "/admin/parametres", "/admin/pages", "/admin/vitrine", "/admin/automatisations", "/admin/compte"];
+const MORE_PATHS = ["/admin/plus", "/admin/produits", "/admin/clients", "/admin/avis", "/admin/revenus", "/admin/reductions", "/admin/parametres", "/admin/pages", "/admin/vitrine", "/admin/automatisations", "/admin/compte"];
 
 const isActive = (pathname: string, href: string) => (href === "/admin" ? pathname === "/admin" : pathname.startsWith(href));
 

@@ -413,6 +413,12 @@ export const forThankYou = query({
 export async function deliverableFiles(ctx: QueryCtx, sale: Doc<"sales">) {
   const product = await ctx.db.get(sale.productId);
   const out = (product?.files ?? []).map((f, i) => ({ index: String(i), name: f.name, size: f.size, mime: f.mime, storageId: f.storageId }));
+  // Pack : les fichiers actuels de chaque produit inclus, préfixés du nom du produit
+  for (const [j, pid] of (product?.bundle ?? []).entries()) {
+    const item = await ctx.db.get(pid);
+    if (!item || item.storeId !== sale.storeId) continue;
+    for (const [i, f] of item.files.entries()) out.push({ index: `k${j}.${i}`, name: `${item.title} · ${f.name}`, size: f.size, mime: f.mime, storageId: f.storageId });
+  }
   if (sale.bump) {
     const bp = await ctx.db.get(sale.bump.productId);
     for (const [i, f] of (bp?.files ?? []).entries()) out.push({ index: `b${i}`, name: f.name, size: f.size, mime: f.mime, storageId: f.storageId });

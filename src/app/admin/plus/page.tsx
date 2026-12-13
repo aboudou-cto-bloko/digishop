@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { BadgePercent, CircleDollarSign, Copy, FileText, Palette, Zap, Package, Settings, ShieldCheck, Store, UserRound, Users } from "lucide-react";
+import { BadgePercent, CircleDollarSign, Copy, FileText, Palette, Zap, Package, Settings, ShieldCheck, Star, Store, UserRound, Users } from "lucide-react";
 import { useQuery } from "convex/react";
 import { api } from "../../../../convex/_generated/api";
 import { toast } from "sonner";
@@ -12,6 +12,7 @@ const ITEMS = [
   [
     { href: "/admin/produits", label: "Produits", icon: Package },
     { href: "/admin/clients", label: "Clients", icon: Users },
+    { href: "/admin/avis", label: "Avis clients", icon: Star },
     { href: "/admin/revenus", label: "Revenus", icon: CircleDollarSign },
     { href: "/admin/reductions", label: "Réductions", icon: BadgePercent },
   ],

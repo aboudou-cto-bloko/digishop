@@ -69,6 +69,9 @@ function Editor({ product }: { product: Doc<"products"> & { coverUrl: string | n
   const [tagline, setTagline] = useState(product.tagline ?? "");
   const [category, setCategory] = useState(product.category ?? "");
   const categories = useStoreQuery(api.products.categories, {});
+  const allProducts = useStoreQuery(api.products.adminList, {});
+  const [bundle, setBundle] = useState<string[]>(() => (product.bundle ?? []) as string[]);
+  const bundleChoices = (allProducts ?? []).filter((x) => x._id !== product._id && !x.bundle?.length);
   const [description, setDescription] = useState(product.description);
   const [price, setPrice] = useState(product.price ? String(product.price) : "");
   const [compareAt, setCompareAt] = useState(product.compareAtPrice ? String(product.compareAtPrice) : "");
@@ -88,6 +91,7 @@ function Editor({ product }: { product: Doc<"products"> & { coverUrl: string | n
     title !== product.title ||
     tagline !== (product.tagline ?? "") ||
     category.trim() !== (product.category ?? "") ||
+    bundle.join() !== (product.bundle ?? []).join() ||
     description !== product.description ||
     priceNum !== product.price ||
     compareNum !== (product.compareAtPrice ?? 0) ||
@@ -122,6 +126,7 @@ function Editor({ product }: { product: Doc<"products"> & { coverUrl: string | n
         title,
         tagline,
         category,
+        bundle: bundle.length ? (bundle as Id<"products">[]) : null,
         description,
         price: priceNum,
         compareAtPrice: compareNum || null,
@@ -228,6 +233,32 @@ function Editor({ product }: { product: Doc<"products"> & { coverUrl: string | n
                   <option key={c} value={c} />
                 ))}
               </datalist>
+            </Field>
+            <Field label="Pack (bundle)" help="Facultatif. Coche les produits inclus : l'acheteur reçoit tous leurs fichiers en plus de ceux de ce produit. Fixe un prix plus bas que leur total.">
+              {bundleChoices.length === 0 ? (
+                <p className="text-sm text-muted-foreground">Crée d&apos;abord d&apos;autres produits dans cette boutique pour composer un pack.</p>
+              ) : (
+                <div className="max-h-64 space-y-1 overflow-y-auto rounded-xl border border-border p-2">
+                  {bundleChoices.map((x) => (
+                    <label key={x._id} className="flex cursor-pointer items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-surface">
+                      <input
+                        type="checkbox"
+                        className="size-4 accent-foreground"
+                        checked={bundle.includes(x._id)}
+                        onChange={(e) => setBundle((b) => (e.target.checked ? [...b, x._id] : b.filter((id) => id !== x._id)))}
+                      />
+                      <span className="min-w-0 flex-1 truncate text-sm">{x.title}</span>
+                      <span className="text-xs text-muted-foreground">{x.price.toLocaleString("fr-FR")} F</span>
+                    </label>
+                  ))}
+                </div>
+              )}
+              {bundle.length > 0 && (
+                <p className="mt-1.5 text-sm text-muted-foreground">
+                  {bundle.length} produit{bundle.length > 1 ? "s" : ""} · valeur séparée{" "}
+                  {bundleChoices.filter((x) => bundle.includes(x._id)).reduce((a, x) => a + x.price, 0).toLocaleString("fr-FR")} F CFA
+                </p>
+              )}
             </Field>
             <Field label="Description" help="Ce que le client va apprendre, pour qui c'est fait, ce qu'il reçoit exactement.">
               <RichEditor
