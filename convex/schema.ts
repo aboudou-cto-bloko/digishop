@@ -81,6 +81,20 @@ export default defineSchema({
     usedAt: v.optional(v.number()),
   }).index("by_email", ["email"]),
 
+  // Réglages de la plateforme (une seule ligne) : gérés par les super-administrateurs (SUPERADMIN_EMAILS)
+  platform: defineTable({
+    signupsOpen: v.boolean(), // inscription libre depuis /login ; sinon sur invitation seulement
+    updatedAt: v.number(),
+  }),
+
+  // Compte suspendu par un super-administrateur (plus d'accès au dashboard, sessions coupées)
+  accountFlags: defineTable({
+    userId: v.id("users"),
+    suspended: v.boolean(),
+    note: v.optional(v.string()),
+    updatedAt: v.number(),
+  }).index("by_user", ["userId"]),
+
   pushSubscriptions: defineTable({
     endpoint: v.string(),
     p256dh: v.string(),

@@ -46,6 +46,7 @@ import type * as payments_saspay_client from "../payments/saspay_client.js";
 import type * as payments_shared from "../payments/shared.js";
 import type * as payments_webhooks from "../payments/webhooks.js";
 import type * as payouts from "../payouts.js";
+import type * as platform from "../platform.js";
 import type * as previews from "../previews.js";
 import type * as products from "../products.js";
 import type * as push from "../push.js";
@@ -105,6 +106,7 @@ declare const fullApi: ApiFromModules<{
   "payments/shared": typeof payments_shared;
   "payments/webhooks": typeof payments_webhooks;
   payouts: typeof payouts;
+  platform: typeof platform;
   previews: typeof previews;
   products: typeof products;
   push: typeof push;

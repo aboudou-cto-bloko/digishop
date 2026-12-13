@@ -15,9 +15,12 @@ import {
   Plus,
   Search,
   Settings,
+  ShieldCheck,
   Store,
   UserRound,
 } from "lucide-react";
+import { useQuery } from "convex/react";
+import { api } from "../../../convex/_generated/api";
 import { toast } from "sonner";
 import { LogoMark } from "@/components/shared/logo";
 import { PwaRegister } from "@/components/admin/push-settings";
@@ -79,6 +82,7 @@ function Shell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { store } = useCurrentStore();
+  const platform = useQuery(api.platform.me);
   const { hidden, toggle } = useHideAmounts();
   const { signOut } = useAuthActions();
   const [collapsed, setCollapsed] = useState(false);
@@ -137,6 +141,11 @@ function Shell({ children }: { children: ReactNode }) {
           </nav>
 
           <div className="flex flex-col gap-1">
+            {platform?.superAdmin && (
+              <SideLink href="/admin/plateforme" label="Plateforme" active={pathname.startsWith("/admin/plateforme")} collapsed={collapsed}>
+                <ShieldCheck />
+              </SideLink>
+            )}
             <SideLink href="/admin/parametres" label="Paramètres" active={pathname.startsWith("/admin/parametres") || pathname.startsWith("/admin/pages")} collapsed={collapsed}>
               <Settings />
             </SideLink>

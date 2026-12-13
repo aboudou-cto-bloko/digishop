@@ -10,14 +10,21 @@ const KEY = "ds_country";
 
 type Visitor = {
   country?: string;
-  /** Devise d'affichage et de paiement : celle du pays si le vendeur l'a activée, sinon XOF */
+  /** Devise de PAIEMENT : celle du pays si le vendeur l'a activée (et encaissable), sinon XOF */
   currency: string;
+  /** Devise d'AFFICHAGE des prix : toujours celle du pays de l'acheteur dès qu'un taux existe */
+  display: string;
   setCountry: (c: string) => void;
   /** Pays couverts par la boutique ([] = partout) */
   coverage: string[];
   acceptedCurrencies: string[];
+  /** Conversion dans la devise d'affichage (taux du moment) */
   convert: (xof: number) => { amount: number; currency: string; converted: boolean };
   format: (xof: number) => string;
+  /** Montant réellement encaissé (devise de paiement) */
+  pay: (xof: number) => { amount: number; currency: string; converted: boolean };
+  /** Date du taux utilisé (ms) */
+  ratesAt?: number;
 };
 
 const Ctx = createContext<Visitor | null>(null);
@@ -60,19 +67,25 @@ export function VisitorProvider({
 
   const value = useMemo<Visitor>(() => {
     const local = currencyOfCountry(country);
-    const currency = local && acceptedCurrencies.includes(local) && (local === "XOF" || fx?.rates[local]) ? local : "XOF";
-    const convert = (xof: number) => {
-      if (currency === "XOF" || !fx) return { amount: xof, currency: "XOF", converted: false };
-      const c = convertFromXof(xof, currency, fx.rates);
-      return c ? { amount: c.amount, currency, converted: true } : { amount: xof, currency: "XOF", converted: false };
+    const hasRate = (c: string) => c === "XOF" || Boolean(fx?.rates[c]);
+    const currency = local && acceptedCurrencies.includes(local) && hasRate(local) ? local : "XOF";
+    const display = local && hasRate(local) ? local : currency;
+    const conv = (to: string) => (xof: number) => {
+      if (to === "XOF" || !fx) return { amount: xof, currency: "XOF", converted: false };
+      const c = convertFromXof(xof, to, fx.rates);
+      return c ? { amount: c.amount, currency: to, converted: true } : { amount: xof, currency: "XOF", converted: false };
     };
+    const convert = conv(display);
     return {
       country,
       currency,
+      display,
       setCountry,
       coverage,
       acceptedCurrencies,
       convert,
+      pay: conv(currency),
+      ratesAt: fx?.fetchedAt,
       format: (xof: number) => {
         const c = convert(xof);
         return formatMoney(c.amount, c.currency);
@@ -85,6 +98,8 @@ export function VisitorProvider({
 
 const FALLBACK: Visitor = {
   currency: "XOF",
+  display: "XOF",
+  pay: (xof) => ({ amount: xof, currency: "XOF", converted: false }),
   setCountry: () => {},
   coverage: [],
   acceptedCurrencies: ["XOF"],

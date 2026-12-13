@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { BadgePercent, CircleDollarSign, Copy, FileText, Palette, Zap, Package, Settings, Store, UserRound, Users } from "lucide-react";
+import { BadgePercent, CircleDollarSign, Copy, FileText, Palette, Zap, Package, Settings, ShieldCheck, Store, UserRound, Users } from "lucide-react";
+import { useQuery } from "convex/react";
+import { api } from "../../../../convex/_generated/api";
 import { toast } from "sonner";
 import { StoreSwitcher } from "@/components/admin/store-switcher";
 import { useCurrentStore } from "@/hooks/use-current-store";
@@ -28,6 +30,8 @@ const ITEMS = [
 /** Menu « Plus » de l'app mobile (comme Chariow). */
 export default function MorePage() {
   const { store } = useCurrentStore();
+  const platform = useQuery(api.platform.me);
+  const groups = platform?.superAdmin ? [...ITEMS, [{ href: "/admin/plateforme", label: "Plateforme (tous les comptes)", icon: ShieldCheck }]] : ITEMS;
   const copy = () =>
     navigator.clipboard.writeText(store.url).then(
       () => toast.success("Lien de la boutique copié"),
@@ -36,7 +40,7 @@ export default function MorePage() {
   return (
     <div className="mx-auto max-w-lg">
       <StoreSwitcher className="mb-6" />
-      {ITEMS.map((group, i) => (
+      {groups.map((group, i) => (
         <div key={i} className="border-b border-border py-3 last:border-0">
           {group.map(({ href, label, icon: Icon }) => (
             <Link key={href} href={href} className="flex min-h-14 items-center gap-4 rounded-2xl px-2 font-semibold hover:bg-surface">
