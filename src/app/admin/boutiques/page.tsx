@@ -29,7 +29,7 @@ export default function StoresPage() {
 
 function Stores() {
   const { stores, store: current, select } = useCurrentStore();
-  const full = useQuery(api.stores.list);
+  const full = useQuery(api.stores.list, {});
   const params = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();

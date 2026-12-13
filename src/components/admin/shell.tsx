@@ -65,11 +65,51 @@ export function AdminShell({ children }: { children: ReactNode }) {
     <Suspense fallback={<ShellFallback />}>
       <PwaRegister />
       <AccountGate>
-        <CurrentStoreProvider fallback={<ShellFallback />} empty={<FirstStore />}>
-          <Shell>{children}</Shell>
-        </CurrentStoreProvider>
+        <ShellRouter>{children}</ShellRouter>
       </AccountGate>
     </Suspense>
+  );
+}
+
+/** Plateforme (super-admin) : page de toute la plateforme, hors de toute boutique. */
+function ShellRouter({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
+  if (pathname.startsWith("/admin/plateforme")) return <PlatformFrame>{children}</PlatformFrame>;
+  return (
+    <CurrentStoreProvider fallback={<ShellFallback />} empty={<FirstStore />}>
+      <Shell>{children}</Shell>
+    </CurrentStoreProvider>
+  );
+}
+
+function PlatformFrame({ children }: { children: ReactNode }) {
+  const me = useQuery(api.platform.me);
+  const { signOut } = useAuthActions();
+  const router = useRouter();
+  return (
+    <div className="min-h-dvh bg-background">
+      <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-border bg-background/95 px-4 backdrop-blur lg:px-8">
+        <LogoMark className="size-8" />
+        <span className="font-heading text-xl">Plateforme</span>
+        <div className="ml-auto flex items-center gap-2">
+          <Link href="/admin" className="inline-flex h-10 items-center rounded-full bg-[#e9ebe9] px-4 text-sm font-semibold hover:bg-[#e0e3e0]">
+            Mon dashboard
+          </Link>
+          <button
+            type="button"
+            aria-label="Se déconnecter"
+            onClick={async () => {
+              await signOut();
+              router.replace("/login");
+            }}
+            className="flex size-10 items-center justify-center rounded-full bg-[#e9ebe9] hover:bg-[#e0e3e0]"
+          >
+            <LogOut className="size-4" />
+          </button>
+        </div>
+      </header>
+      <main className="px-4 py-6 lg:px-8">{me?.superAdmin ? children : me ? <p className="text-center text-muted-foreground">Réservé à l&apos;administrateur de la plateforme.</p> : null}</main>
+    </div>
   );
 }
 
@@ -106,6 +146,21 @@ function AccountGate({ children }: { children: ReactNode }) {
   );
 }
 
+/** Super-admin dans la boutique d'un autre compte : toujours visible, avec retour à son compte. */
+function VisitBanner({ name, owner, onExit }: { name: string; owner: string; onExit: () => void }) {
+  return (
+    <div className="mx-4 mb-4 flex flex-wrap items-center gap-3 rounded-2xl bg-[#fef3c7] px-4 py-3 text-sm lg:mx-0">
+      <ShieldCheck className="size-4 shrink-0" />
+      <span className="min-w-0 flex-1">
+        Vue administrateur : tu es dans la boutique <span className="font-semibold">{name}</span> de {owner}, pas dans ton compte.
+      </span>
+      <button type="button" onClick={onExit} className="h-9 rounded-lg bg-foreground px-3 font-semibold text-background">
+        Revenir à mon compte
+      </button>
+    </div>
+  );
+}
+
 function ShellFallback() {
   return (
     <div className="flex min-h-dvh items-center justify-center bg-background">
@@ -117,7 +172,7 @@ function ShellFallback() {
 function Shell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { store } = useCurrentStore();
+  const { store, exitVisit } = useCurrentStore();
   const platform = useQuery(api.platform.me);
   const { hidden, toggle } = useHideAmounts();
   const { signOut } = useAuthActions();
@@ -265,6 +320,7 @@ function Shell({ children }: { children: ReactNode }) {
           </header>
 
           <main className="px-0 pb-32 lg:px-4 lg:pb-6">
+            {store.ownerEmail && <VisitBanner name={store.name} owner={store.ownerEmail} onExit={exitVisit} />}
             <div className="min-h-[calc(100dvh-68px-1.5rem)] rounded-t-[28px] bg-card px-4 py-6 sm:px-6 lg:rounded-[28px] lg:px-8 lg:py-8">
               {children}
             </div>

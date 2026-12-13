@@ -54,12 +54,15 @@ export const activeList = query({
 // ── Admin ───────────────────────────────────────────────────────────────
 
 export const list = query({
-  args: {},
-  handler: async (ctx) => {
+  // visit : boutique d'un autre compte ouverte volontairement depuis Plateforme (super-admin seulement)
+  args: { visit: v.optional(v.string()) },
+  handler: async (ctx, { visit }) => {
     const userId = await requireAdmin(ctx);
-    // Super-admin : toutes les boutiques de la plateforme (celles des autres comptes portent l'email du propriétaire)
-    const superAdmin = await isSuperAdmin(ctx, userId);
-    const stores = (await ctx.db.query("stores").collect()).filter((s) => canAccessStore(s, userId, superAdmin));
+    // Le dashboard ne montre que SES boutiques ; un super-admin n'entre dans celle d'un autre que sur demande
+    const superAdmin = visit ? await isSuperAdmin(ctx, userId) : false;
+    const stores = (await ctx.db.query("stores").collect()).filter(
+      (s) => canAccessStore(s, userId) || (superAdmin && s.slug === visit),
+    );
     const since = Date.now() - 30 * 86_400_000;
     return Promise.all(
       stores
