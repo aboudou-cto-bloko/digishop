@@ -53,6 +53,8 @@ export default function PlatformPage() {
 
       <Requests rows={data.requests} />
 
+      <Payouts rows={data.payouts} />
+
       <div className="grid gap-6 lg:grid-cols-2 [&>*]:min-w-0">
         <SignupsCard open={data.signupsOpen} />
         <CreateAccountCard />
@@ -248,6 +250,130 @@ function Requests({ rows }: { rows: { id: Id<"users">; email: string; requestedA
             </li>
           ))}
         </ul>
+      )}
+    </section>
+  );
+}
+
+type PayoutRowP = {
+  id: Id<"payouts">;
+  createdAt: number;
+  completedAt: number | null;
+  status: string;
+  amount: number;
+  currency: string;
+  label: string;
+  method: string;
+  msisdn: string;
+  country: string | null;
+  reference: string | null;
+  reason: string | null;
+  storeName: string;
+  ownerEmail: string | null;
+};
+
+const fmtWhen = (t: number) => new Date(t).toLocaleString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const fmtMoney = (n: number, c: string) => `${new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 2 }).format(n)} ${c === "XOF" ? "F CFA" : c}`;
+
+/** Demandes de retrait : à payer à la main sur SasPay, puis à marquer payées (ou refusées). */
+function Payouts({ rows }: { rows: PayoutRowP[] }) {
+  const paid = useMutation(api.platform.markPayoutPaid);
+  const reject = useMutation(api.platform.rejectPayout);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [open, setOpen] = useState<{ id: string; mode: "paid" | "reject" } | null>(null);
+  const [text, setText] = useState("");
+  const todo = rows.filter((r) => r.status === "pending");
+  const done = rows.filter((r) => r.status !== "pending");
+  const run = async (id: string, fn: () => Promise<unknown>, ok: string) => {
+    setBusy(id);
+    try {
+      await fn();
+      toast.success(ok);
+      setOpen(null);
+      setText("");
+    } catch (e) {
+      toast.error(errorMessage(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+  const copy = (v: string) => {
+    void navigator.clipboard.writeText(v);
+    toast.success("Copié");
+  };
+  return (
+    <section id="retraits" className={cn("scroll-mt-24 rounded-3xl p-5 sm:p-6", todo.length ? "bg-[#fef3c7]/60" : "border border-border")}>
+      <h2 className="text-lg font-semibold">Retraits à payer ({todo.length})</h2>
+      <p className="mt-1 text-sm text-muted-foreground">Envoie le montant depuis SasPay sur le numéro indiqué, puis marque la demande payée : le vendeur reçoit un email.</p>
+      {todo.length > 0 && (
+        <ul className="mt-3 divide-y divide-border/70">
+          {todo.map((r) => (
+            <li key={r.id} className="py-3">
+              <div className="flex flex-wrap items-start gap-3">
+                <div className="min-w-0 flex-1">
+                  <p className="text-lg font-bold">{fmtMoney(r.amount, r.currency)}</p>
+                  <p className="text-sm">
+                    <span className="font-semibold">{r.storeName}</span>
+                    {r.ownerEmail ? ` · ${r.ownerEmail}` : ""}
+                  </p>
+                  <p className="mt-1 flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
+                    {r.label} ({r.method}{r.country ? ` · ${r.country}` : ""}) ·
+                    <button type="button" onClick={() => copy(`+${r.msisdn}`)} className="inline-flex items-center gap-1 font-semibold text-foreground underline-offset-2 hover:underline">
+                      +{r.msisdn} <Copy className="size-3.5" />
+                    </button>
+                  </p>
+                  <p className="text-xs text-muted-foreground">Demandé le {fmtWhen(r.createdAt)}</p>
+                </div>
+                <div className="flex gap-2">
+                  <button type="button" onClick={() => { setOpen({ id: r.id, mode: "paid" }); setText(""); }} className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-foreground px-4 text-sm font-semibold text-background">
+                    <Check className="size-4" /> Payé
+                  </button>
+                  <button type="button" onClick={() => { setOpen({ id: r.id, mode: "reject" }); setText(""); }} className="h-10 rounded-xl px-4 text-sm font-semibold text-destructive hover:bg-destructive/10">
+                    Refuser
+                  </button>
+                </div>
+              </div>
+              {open?.id === r.id && (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <input
+                    value={text}
+                    onChange={(e) => setText(e.target.value)}
+                    placeholder={open.mode === "paid" ? "Référence SasPay (facultatif)" : "Motif du refus (envoyé au vendeur)"}
+                    className="h-11 min-w-0 flex-1 rounded-xl border border-border bg-card px-3"
+                  />
+                  <button
+                    type="button"
+                    disabled={busy === r.id || (open.mode === "reject" && !text.trim())}
+                    onClick={() =>
+                      open.mode === "paid"
+                        ? run(r.id, () => paid({ payoutId: r.id, reference: text || undefined }), "Retrait marqué payé, vendeur prévenu.")
+                        : run(r.id, () => reject({ payoutId: r.id, reason: text }), "Retrait refusé, montant rendu au vendeur.")
+                    }
+                    className={cn("inline-flex h-11 items-center gap-1.5 rounded-xl px-4 text-sm font-semibold text-white disabled:opacity-50", open.mode === "paid" ? "bg-[#15803d]" : "bg-destructive")}
+                  >
+                    {busy === r.id && <Loader2 className="size-4 animate-spin" />} {open.mode === "paid" ? "Confirmer : payé" : "Confirmer le refus"}
+                  </button>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {done.length > 0 && (
+        <details className="mt-3">
+          <summary className="cursor-pointer text-sm font-semibold">Derniers retraits traités ({done.length})</summary>
+          <ul className="mt-2 divide-y divide-border/70 text-sm">
+            {done.map((r) => (
+              <li key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
+                <span className="font-semibold">{fmtMoney(r.amount, r.currency)}</span>
+                <span className="text-muted-foreground">{r.storeName} · +{r.msisdn}</span>
+                <span className={cn("ml-auto font-semibold", r.status === "success" ? "text-[#15803d]" : "text-destructive")}>
+                  {r.status === "success" ? `Payé${r.reference ? ` · ${r.reference}` : ""}` : `Refusé${r.reason ? ` · ${r.reason}` : ""}`}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
     </section>
   );

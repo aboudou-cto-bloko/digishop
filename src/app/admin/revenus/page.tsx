@@ -69,7 +69,7 @@ export default function RevenuePage() {
           <Money value={data.totalNet} />
         </div>
         <p className="mt-2 text-sm text-muted-foreground">
-          Après {hidden ? "•••" : formatMoney(data.totalFees, "XOF")} de frais Moneroo.
+          Après {hidden ? "•••" : formatMoney(data.totalFees, "XOF")} de frais de paiement.
         </p>
 
         <div className="mt-6 grid gap-3 sm:grid-cols-2">
@@ -87,23 +87,16 @@ export default function RevenuePage() {
           <p className="text-sm font-semibold">Solde disponible estimé</p>
           <div className="mt-2 flex flex-wrap gap-2">
             {data.balances.every((b) => b.available <= 0) && <span className="text-sm text-muted-foreground">Rien à retirer pour l&apos;instant.</span>}
-            {data.buckets
+            {data.balances
               .filter((b) => b.available > 0)
               .map((b) => (
-                <span key={`${b.currency}|${b.country ?? "-"}`} className="inline-flex h-10 items-center gap-2 rounded-xl bg-card px-3 font-bold">
-                  {b.country ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={flagUrl(b.country)} alt={countryName(b.country)} title={countryName(b.country)} className="h-4 w-6 rounded-[3px] object-cover" />
-                  ) : (
-                    <span className="text-xs font-semibold text-muted-foreground">Carte</span>
-                  )}
+                <span key={b.currency} className="inline-flex h-10 items-center gap-2 rounded-xl bg-card px-3 font-bold">
                   {money(b.available, b.currency)}
                 </span>
               ))}
           </div>
           <p className="mt-2 text-xs text-muted-foreground">
-            Ta passerelle garde l&apos;argent par pays d&apos;encaissement : chaque pays se retire vers un numéro de ce pays. Retraits attribués à cette boutique : seules ses ventes et ses retraits comptent.
-            {data.storeCount > 1 ? ` Le solde réel Moneroo est partagé entre tes ${data.storeCount} boutiques.` : ""} Estimation à partir des ventes, frais et retraits (Moneroo ne fournit pas le solde par API).
+            Ventes encaissées de cette boutique, moins les frais et les retraits (payés ou en attente). Chaque demande de retrait est vérifiée puis payée par l&apos;équipe Chairow sur ton numéro Mobile Money.
           </p>
         </div>
 
@@ -210,65 +203,24 @@ function PasswordField({ value, onChange }: { value: string; onChange: (v: strin
   );
 }
 
-type Row = { on: boolean; destId: string; amount: string };
-// Moneroo ne renvoie pas ses frais d'encaissement : on garde une marge pour que le retrait ne soit pas refusé
-const FEE_MARGIN = 0.04;
-const suggested = (available: number, currency: string) => {
-  const v = available * (1 - FEE_MARGIN);
-  return currency === "XOF" ? Math.floor(v / 100) * 100 : Math.floor(v * 100) / 100;
-};
-
 /**
- * Retrait pays par pays : la passerelle (PayDunya…) garde un solde séparé pour chaque pays d'encaissement —
- * vérifié en prod : un numéro MTN Bénin ne reçoit que l'argent encaissé au Bénin. Une confirmation = un retrait par pays.
+ * Demande de retrait : l'argent n'est pas envoyé automatiquement. L'équipe Chairow reçoit la demande,
+ * paie à la main sur SasPay, puis la marque « payée » (ou « refusée », le montant redevient disponible).
  */
 function WithdrawForm({ data, onDone, onManage }: { data: Overview; onDone: () => void; onManage: () => void }) {
-  const batch = useStoreAction(api.payouts.requestBatch);
-  const buckets = data.buckets.filter((b) => b.available > 0);
-  const keyOf = (b: { currency: string; country: string | null }) => `${b.currency}|${b.country ?? "-"}`;
-  const destsFor = (b: (typeof buckets)[number]) =>
-    data.destinations.filter((d) => {
-      const m = data.payoutMethods.find((x) => x.code === d.method);
-      return m && m.currency === b.currency && m.country === b.country;
-    });
-  const [rows, setRows] = useState<Record<string, Row>>(() =>
-    Object.fromEntries(
-      buckets.map((b) => {
-        const dests = destsFor(b);
-        const amount = suggested(b.available, b.currency);
-        return [keyOf(b), { on: Boolean(b.country) && dests.length > 0 && (b.currency !== "XOF" || amount >= 500), destId: dests[0]?.id ?? "", amount: String(amount) }];
-      }),
-    ),
-  );
+  const request = useStoreAction(api.payouts.request);
+  const balances = data.balances.filter((b) => b.available > 0);
+  const [currency, setCurrency] = useState(balances[0]?.currency ?? "XOF");
+  const bal = balances.find((b) => b.currency === currency);
+  const [destId, setDestId] = useState(data.destinations[0]?.id ?? "");
+  const [amount, setAmount] = useState(() => (bal ? String(bal.currency === "XOF" ? Math.floor(bal.available) : bal.available) : ""));
   const [password, setPassword] = useState("");
   const [pending, setPending] = useState(false);
-  const [results, setResults] = useState<{ label: string; ok: boolean; error?: string }[] | null>(null);
-  const set = (k: string, patch: Partial<Row>) => setRows((r) => ({ ...r, [k]: { ...r[k], ...patch } }));
+  const value = Number(amount.replace(",", ".")) || 0;
+  const tooMuch = bal ? value > bal.available : true;
+  const tooLow = currency === "XOF" && value > 0 && value < 500;
 
-  const selected = buckets
-    .map((b) => ({ b, row: rows[keyOf(b)], value: Number(rows[keyOf(b)]?.amount.replace(",", ".")) || 0 }))
-    .filter((x) => x.b.country && x.row?.on && x.row.destId && x.value > 0);
-  const invalid = selected.some((x) => x.value > x.b.available || (x.b.currency === "XOF" && x.value < 500));
-
-  const submit = async () => {
-    setPending(true);
-    setResults(null);
-    try {
-      const out = await batch({ password, items: selected.map((x) => ({ destinationId: x.row.destId, amount: x.value, currency: x.b.currency })) });
-      const res = out.map((o, i) => ({ label: selected[i]?.b.country ? countryName(selected[i].b.country!) : "?", ok: o.ok, error: o.error }));
-      setResults(res);
-      if (res.every((r) => r.ok)) {
-        toast.success(res.length > 1 ? `${res.length} retraits demandés : ils passeront en « payé » dès confirmation de Moneroo.` : "Retrait demandé : il passera en « payé » dès confirmation de Moneroo.");
-        onDone();
-      }
-    } catch (e) {
-      toast.error(errorMessage(e));
-    } finally {
-      setPending(false);
-    }
-  };
-
-  if (buckets.length === 0) {
+  if (balances.length === 0) {
     return (
       <div className="space-y-3 pr-12 pt-2">
         <h2 className="text-xl font-bold">Effectuer un retrait</h2>
@@ -277,91 +229,82 @@ function WithdrawForm({ data, onDone, onManage }: { data: Overview; onDone: () =
     );
   }
 
+  const submit = async () => {
+    setPending(true);
+    try {
+      await request({ password, destinationId: destId, amount: value, currency });
+      toast.success("Demande envoyée : l'équipe Chairow va traiter ton retrait. Tu seras prévenu par email.");
+      onDone();
+    } catch (e) {
+      toast.error(errorMessage(e));
+    } finally {
+      setPending(false);
+    }
+  };
+
   return (
     <div className="space-y-5 pt-2">
       <div className="pr-12">
         <h2 className="text-xl font-bold">Effectuer un retrait</h2>
-        <p className="mt-1 text-sm text-muted-foreground">Ta passerelle de paiement garde l&apos;argent séparément pour chaque pays : chaque pays se retire vers un numéro de ce pays. Une seule confirmation lance tous les retraits.</p>
+        <p className="mt-1 text-sm text-muted-foreground">Ta demande est envoyée à l&apos;équipe Chairow, qui paie sur ton numéro Mobile Money. Tu reçois un email dès qu&apos;elle est traitée.</p>
       </div>
 
-      <ul className="space-y-3">
-        {buckets.map((b) => {
-          const k = keyOf(b);
-          const row = rows[k];
-          const dests = destsFor(b);
-          const value = Number(row?.amount.replace(",", ".")) || 0;
-          return (
-            <li key={k} className={cn("rounded-2xl border-2 p-4", row?.on ? "border-foreground" : "border-border")}>
-              <div className="flex items-center gap-3">
-                {b.country ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={flagUrl(b.country)} alt="" className="h-5 w-7 shrink-0 rounded-[3px] object-cover" />
-                ) : (
-                  <span className="h-5 w-7 shrink-0 rounded-[3px] bg-surface" />
-                )}
-                <div className="min-w-0 flex-1">
-                  <p className="font-semibold">{b.country ? countryName(b.country) : "Carte bancaire / crypto"}</p>
-                  <p className="text-sm text-muted-foreground">Encaissé disponible : {formatMoney(b.available, b.currency)}</p>
-                </div>
-                {b.country && dests.length > 0 && (
-                  <input type="checkbox" checked={row?.on ?? false} onChange={(e) => set(k, { on: e.target.checked })} aria-label={`Retirer ${countryName(b.country)}`} className="size-6 accent-[#141414]" />
-                )}
-              </div>
+      {balances.length > 1 && (
+        <div className="flex flex-wrap gap-2">
+          {balances.map((b) => (
+            <button
+              key={b.currency}
+              type="button"
+              onClick={() => {
+                setCurrency(b.currency);
+                setAmount(String(b.currency === "XOF" ? Math.floor(b.available) : b.available));
+              }}
+              className={cn("h-11 rounded-xl px-4 font-semibold", b.currency === currency ? "bg-foreground text-background" : "bg-surface")}
+            >
+              {formatMoney(b.available, b.currency)}
+            </button>
+          ))}
+        </div>
+      )}
 
-              {!b.country ? (
-                <p className="mt-3 text-sm text-muted-foreground">Encaissé par carte ou crypto : à retirer depuis ton tableau de bord Moneroo ou ta passerelle (virement).</p>
-              ) : dests.length === 0 ? (
-                <div className="mt-3 space-y-2">
-                  <button type="button" onClick={onManage} className="inline-flex h-11 items-center gap-2 rounded-xl bg-surface px-4 text-sm font-semibold">
-                    <Plus className="size-4" /> Ajouter un numéro {countryName(b.country)}
-                  </button>
-                  <p className="text-xs text-muted-foreground">Sans numéro dans ce pays, retire cet argent depuis ton compte PayDunya (virement bancaire).</p>
-                </div>
-              ) : (
-                row?.on && (
-                  <div className="mt-3 space-y-2">
-                    <div className="grid gap-2 sm:grid-cols-[1fr_180px]">
-                      <select value={row.destId} onChange={(e) => set(k, { destId: e.target.value })} aria-label="Numéro de retrait" className="h-12 rounded-xl border border-border bg-card px-3 text-base">
-                        {dests.map((d) => (
-                          <option key={d.id} value={d.id}>
-                            {d.label} · {mask(d.msisdn)}
-                          </option>
-                        ))}
-                      </select>
-                      <input inputMode="decimal" value={row.amount} onChange={(e) => set(k, { amount: e.target.value.replace(/[^\d.,]/g, "") })} aria-label={`Montant ${countryName(b.country)}`} className="h-12 rounded-xl border border-border px-3 text-lg font-bold" />
-                    </div>
-                    <p className="text-xs text-muted-foreground">
-                      Montant proposé : encaissé moins ~{Math.round(FEE_MARGIN * 100)} % de frais de passerelle (non communiqués).{" "}
-                      <button type="button" onClick={() => set(k, { amount: String(b.currency === "XOF" ? Math.floor(b.available) : b.available) })} className="font-semibold underline underline-offset-2">
-                        Tout le solde
-                      </button>
-                    </p>
-                    {(value > b.available || (b.currency === "XOF" && value < 500)) && <p className="text-sm text-destructive">{value > b.available ? "Supérieur à l'argent encaissé dans ce pays." : "Minimum 500 F CFA."}</p>}
-                  </div>
-                )
-              )}
-            </li>
-          );
-        })}
-      </ul>
+      {data.destinations.length === 0 ? (
+        <button type="button" onClick={onManage} className="inline-flex h-12 items-center gap-2 rounded-xl bg-surface px-4 font-semibold">
+          <Plus className="size-4" /> Ajouter un numéro de retrait
+        </button>
+      ) : (
+        <div className="space-y-2">
+          <label className="block space-y-2">
+            <span className="text-sm font-semibold">Vers</span>
+            <select value={destId} onChange={(e) => setDestId(e.target.value)} className="h-12 w-full rounded-xl border border-border bg-card px-3 text-base">
+              {data.destinations.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.label} · {mask(d.msisdn)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="block space-y-2">
+            <span className="text-sm font-semibold">Montant ({currency === "XOF" ? "F CFA" : currency})</span>
+            <input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.,]/g, ""))} className="h-12 w-full rounded-xl border border-border px-3 text-lg font-bold" />
+          </label>
+          <p className="text-xs text-muted-foreground">
+            Disponible : {bal ? formatMoney(bal.available, bal.currency) : "—"}.{" "}
+            <button type="button" onClick={onManage} className="font-semibold underline underline-offset-2">
+              Gérer mes numéros
+            </button>
+          </p>
+          {(tooMuch || tooLow) && value > 0 && <p className="text-sm text-destructive">{tooMuch ? "Supérieur à ton solde disponible." : "Minimum 500 F CFA."}</p>}
+        </div>
+      )}
 
       <PasswordField value={password} onChange={setPassword} />
-      {results && (
-        <ul className="space-y-1.5 text-sm" role="status">
-          {results.map((r, i) => (
-            <li key={i} className={r.ok ? "text-[var(--success-fg)]" : "text-destructive"}>
-              {r.ok ? "✓" : "✗"} {r.label} : {r.ok ? "retrait envoyé" : r.error}
-            </li>
-          ))}
-        </ul>
-      )}
       <button
         type="button"
         onClick={submit}
-        disabled={pending || selected.length === 0 || invalid || !password}
+        disabled={pending || !destId || value <= 0 || tooMuch || tooLow || !password}
         className="flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-foreground text-lg font-semibold text-background disabled:opacity-50"
       >
-        {pending && <Loader2 className="size-5 animate-spin" />} {selected.length > 1 ? `Retirer ${selected.length} pays` : "Confirmer le retrait"}
+        {pending && <Loader2 className="size-5 animate-spin" />} Demander le retrait
       </button>
     </div>
   );
@@ -401,7 +344,7 @@ function Destinations({ data }: { data: Overview }) {
     <div className="space-y-6 pt-2">
       <div className="pr-12">
         <h2 className="text-xl font-bold">Numéros de retrait</h2>
-        <p className="mt-1 text-sm text-muted-foreground">Un numéro par pays où tu encaisses (8 maximum). Ajouter ou retirer un numéro demande ton mot de passe.</p>
+        <p className="mt-1 text-sm text-muted-foreground">Tes numéros Mobile Money pour recevoir tes retraits (8 maximum). Ajouter ou retirer un numéro demande ton mot de passe.</p>
       </div>
       <div className="space-y-2">
         {data.destinations.length === 0 && <p className="rounded-2xl bg-surface p-4 text-sm text-muted-foreground">Aucun numéro enregistré.</p>}
@@ -508,7 +451,7 @@ function Destinations({ data }: { data: Overview }) {
           </button>
         </div>
       )}
-      <p className="text-xs text-muted-foreground">Catalogue Moneroo : {data.payoutMethods.length} moyens de retrait dans {countries.length} pays.</p>
+      <p className="text-xs text-muted-foreground">{data.payoutMethods.length} réseaux Mobile Money dans {countries.length} pays.</p>
     </div>
   );
 }

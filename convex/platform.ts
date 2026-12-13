@@ -5,6 +5,7 @@ import { getAuthUserId, invalidateSessions } from "@convex-dev/auth/server";
 import { z } from "zod";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
+import { pushPayout } from "./push";
 import { accountState, isSuperAdmin, requireSuperAdmin } from "./lib/auth";
 import { storeUrl } from "./lib/stores";
 import { createInvited, verifyCurrent } from "./account";
@@ -32,7 +33,10 @@ export const me = query({
     const userId = await getAuthUserId(ctx);
     if (!userId) return { superAdmin: false, state: "anonymous" as const, email: null, pendingRequests: 0 };
     const superAdmin = await isSuperAdmin(ctx, userId);
-    const pendingRequests = superAdmin ? (await ctx.db.query("accountFlags").collect()).filter((f) => f.pending).length : 0;
+    const pendingRequests = superAdmin
+      ? (await ctx.db.query("accountFlags").collect()).filter((f) => f.pending).length +
+        (await ctx.db.query("payouts").withIndex("by_status", (q) => q.eq("status", "pending")).collect()).filter((p) => p.provider === "manual").length
+      : 0;
     return { superAdmin, state: await accountState(ctx, userId), email: (await ctx.db.get(userId))?.email ?? null, pendingRequests };
   },
 });
@@ -149,6 +153,7 @@ export const overview = query({
       },
       signupsOpen: await signupsOpen(ctx),
       requests,
+      payouts: await payoutQueue(ctx, stores, ownerOf),
       accounts: accounts.sort((a, b) => b.createdAt - a.createdAt),
       stores: storeRows.sort((a, b) => b.revenue - a.revenue || b.createdAt - a.createdAt),
     };
@@ -255,4 +260,58 @@ export const createAccount = action({
 export const isSuper = internalQuery({
   args: { userId: v.id("users") },
   handler: async (ctx, { userId }) => await isSuperAdmin(ctx, userId),
+});
+
+// ── Retraits traités à la main sur SasPay ───────────────────────────────
+
+/** Demandes en attente (toutes) puis les 30 dernières traitées. */
+async function payoutQueue(ctx: QueryCtx, stores: Doc<"stores">[], ownerOf: Map<Id<"stores">, Doc<"users"> | undefined>) {
+  const pending = (await ctx.db.query("payouts").withIndex("by_status", (q) => q.eq("status", "pending")).collect()).filter((p) => p.provider === "manual");
+  const done = (await ctx.db.query("payouts").order("desc").take(200))
+    .filter((p) => p.provider === "manual" && (p.status === "success" || p.status === "failed"))
+    .slice(0, 30);
+  const storeById = new Map(stores.map((s) => [s._id, s]));
+  return [...pending.sort((a, b) => a._creationTime - b._creationTime), ...done].map((p) => ({
+    id: p._id,
+    createdAt: p._creationTime,
+    completedAt: p.completedAt ?? null,
+    status: p.status,
+    amount: p.amount,
+    currency: p.currency ?? "XOF",
+    label: p.label,
+    method: p.method,
+    msisdn: p.msisdn,
+    country: p.country ?? null,
+    reference: p.reference ?? null,
+    reason: p.failureReason ?? null,
+    storeName: storeById.get(p.storeId)?.name ?? "Boutique supprimée",
+    ownerEmail: ownerOf.get(p.storeId)?.email ?? null,
+  }));
+}
+
+/** Retrait envoyé à la main sur SasPay : marqué payé (déduit du solde), le vendeur est prévenu. */
+export const markPayoutPaid = mutation({
+  args: { payoutId: v.id("payouts"), reference: v.optional(v.string()) },
+  handler: async (ctx, { payoutId, reference }) => {
+    const me = await requireSuperAdmin(ctx);
+    const p = await ctx.db.get(payoutId);
+    if (!p || p.status !== "pending") throw new ConvexError("Cette demande n'est plus en attente.");
+    await ctx.db.patch(payoutId, { status: "success", completedAt: Date.now(), processedBy: me, reference: reference?.trim().slice(0, 80) || undefined });
+    await pushPayout(ctx, { ...p, status: "success" }, "success");
+    await ctx.scheduler.runAfter(0, internal.email.send.payoutDecision, { payoutId });
+  },
+});
+
+/** Retrait refusé : le montant redevient disponible, le vendeur reçoit le motif. */
+export const rejectPayout = mutation({
+  args: { payoutId: v.id("payouts"), reason: v.string() },
+  handler: async (ctx, { payoutId, reason }) => {
+    const me = await requireSuperAdmin(ctx);
+    const p = await ctx.db.get(payoutId);
+    if (!p || p.status !== "pending") throw new ConvexError("Cette demande n'est plus en attente.");
+    const why = reason.trim().slice(0, 200) || "Refusé par l'équipe Chairow";
+    await ctx.db.patch(payoutId, { status: "failed", completedAt: Date.now(), processedBy: me, failureReason: why });
+    await pushPayout(ctx, { ...p, status: "failed", failureReason: why }, "failed");
+    await ctx.scheduler.runAfter(0, internal.email.send.payoutDecision, { payoutId });
+  },
 });

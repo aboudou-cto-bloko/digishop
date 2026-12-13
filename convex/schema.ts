@@ -467,8 +467,11 @@ export default defineSchema({
     msisdn: v.string(),
     label: v.string(),
     status: v.union(v.literal("initiated"), v.literal("pending"), v.literal("success"), v.literal("failed")),
-    // Prestataire de décaissement : absent = Moneroo (historique). L'autre prestataire sert le Cameroun (CEMAC, XAF).
-    provider: v.optional(v.union(v.literal("moneroo"), v.literal("saspay"))),
+    // Prestataire de décaissement : absent = Moneroo (historique), saspay (Cameroun, historique),
+    // manual = demande traitée à la main par un super-administrateur sur SasPay (fonctionnement actuel)
+    provider: v.optional(v.union(v.literal("moneroo"), v.literal("saspay"), v.literal("manual"))),
+    reference: v.optional(v.string()), // référence de la transaction SasPay saisie au traitement
+    processedBy: v.optional(v.id("users")),
     monerooPayoutId: v.optional(v.string()),
     saspayPayoutId: v.optional(v.string()),
     failureReason: v.optional(v.string()),
