@@ -7,7 +7,8 @@ import { toast } from "sonner";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { Money } from "@/components/admin/ui";
-import { useCurrentStore } from "@/hooks/use-current-store";
+import { visitStore } from "@/hooks/use-current-store";
+import { useRouter } from "next/navigation";
 import { errorMessage } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -502,7 +503,11 @@ type StoreRowP = {
 
 function Stores({ rows }: { rows: StoreRowP[] }) {
   const setStatus = useMutation(api.platform.setStoreStatus);
-  const { select } = useCurrentStore();
+  const router = useRouter();
+  const select = (slug: string, goTo: string) => {
+    visitStore(slug);
+    router.push(goTo);
+  };
   const [busy, setBusy] = useState<string | null>(null);
   const f = useFilter(rows, (r) => `${r.name} ${r.slug} ${r.ownerEmail ?? ""}`);
   return (

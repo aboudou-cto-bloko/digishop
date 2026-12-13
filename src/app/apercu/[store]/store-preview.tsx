@@ -13,7 +13,7 @@ export const usePreviewStore = () => useContext(Ctx);
 /** Aperçu en direct d'une boutique (admin) : brouillon de thème, temps réel. */
 export function PreviewShell({ params, children }: { params: Promise<{ store: string }>; children: ReactNode }) {
   const { store: slug } = use(params);
-  const stores = useQuery(api.stores.list);
+  const stores = useQuery(api.stores.list, {});
   const store = stores?.find((s) => s.slug === slug);
   const s = useQuery(api.settings.previewSettings, store ? { storeId: store._id } : "skip");
   const pages = useQuery(api.pages.publicList, store ? { storeId: store._id } : "skip");

@@ -25,7 +25,9 @@ export default function AdminHome() {
   const setup = useStoreQuery(api.settings.setupStatus, {});
   const recent = useStoreQuery(api.sales.list, { limit: 5 });
   const g = greeting(new Date().getHours());
-  const first = settings?.ownerName?.split(" ")[0];
+  // Boutique d'un autre compte (vue super-admin) : on ne salue pas avec le nom de son propriétaire
+  const foreignOwner = store?.ownerEmail ?? null;
+  const first = foreignOwner ? undefined : settings?.ownerName?.split(" ")[0];
 
   return (
     <div className="mx-auto max-w-6xl">

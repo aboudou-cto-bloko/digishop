@@ -15,6 +15,7 @@ const ROOT = process.env.NEXT_PUBLIC_ROOT_DOMAIN ?? "localhost:3000";
 /** Premier lancement (base vide) : création de la première boutique. */
 export function FirstStore() {
   const create = useMutation(api.stores.create);
+  const me = useQuery(api.platform.me);
   const [name, setName] = useState("");
   const [pending, setPending] = useState(false);
   const candidate = useDeferredValue(name);
@@ -55,6 +56,11 @@ export function FirstStore() {
               {pending && <Loader2 className="size-4 animate-spin" />} Créer ma boutique
             </button>
           </form>
+          {me?.superAdmin && (
+            <a href="/admin/plateforme" className="mt-4 flex h-12 w-full items-center justify-center rounded-xl bg-surface font-semibold">
+              Aller à la Plateforme (tous les comptes)
+            </a>
+          )}
         </div>
       </div>
     </main>

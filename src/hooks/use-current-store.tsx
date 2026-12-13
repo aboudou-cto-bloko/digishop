@@ -9,16 +9,42 @@ import type { Id } from "../../convex/_generated/dataModel";
 
 export type StoreRow = FunctionReturnType<typeof api.stores.list>[number];
 
-type Ctx = { store: StoreRow; stores: StoreRow[]; select: (slug: string, goTo?: string) => void };
+type Ctx = { store: StoreRow; stores: StoreRow[]; select: (slug: string, goTo?: string) => void; exitVisit: () => void };
 const StoreCtx = createContext<Ctx | null>(null);
 const KEY = "ds_current_store";
+const VISIT_KEY = "ds_visit_store";
+const VISIT_EVENT = "ds-visit";
+
+function readVisit(): string | null {
+  try {
+    return sessionStorage.getItem(VISIT_KEY);
+  } catch {
+    return null;
+  }
+}
+
+/** Super-admin : ouvrir la boutique d'un autre compte (onglet courant seulement, jamais retenue durablement). */
+export function visitStore(slug: string | null) {
+  try {
+    if (slug) sessionStorage.setItem(VISIT_KEY, slug);
+    else sessionStorage.removeItem(VISIT_KEY);
+  } catch {}
+  window.dispatchEvent(new Event(VISIT_EVENT));
+}
 
 /**
  * Boutique courante du dashboard. Priorité : ?boutique=slug (liens des emails) > dernier choix (localStorage) > 1re boutique.
  * Les enfants ne sont rendus qu'une fois la boutique connue : useStoreId() est donc toujours défini.
  */
 export function CurrentStoreProvider({ children, fallback, empty }: { children: ReactNode; fallback: ReactNode; empty: ReactNode }) {
-  const stores = useQuery(api.stores.list);
+  const [visit, setVisit] = useState<string | null>(null);
+  useEffect(() => {
+    const sync = () => setVisit(readVisit());
+    sync();
+    window.addEventListener(VISIT_EVENT, sync);
+    return () => window.removeEventListener(VISIT_EVENT, sync);
+  }, []);
+  const stores = useQuery(api.stores.list, visit ? { visit } : {});
   const params = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
@@ -41,6 +67,7 @@ export function CurrentStoreProvider({ children, fallback, empty }: { children: 
 
   const select = useCallback(
     (next: string, goTo?: string) => {
+      visitStore(null);
       setSlug(next);
       try {
         localStorage.setItem(KEY, next);
@@ -51,13 +78,21 @@ export function CurrentStoreProvider({ children, fallback, empty }: { children: 
     [router, pathname],
   );
 
-  const value = useMemo<Ctx | null>(() => {
-    if (!stores?.length) return null;
-    const store = stores.find((s) => s.slug === slug) ?? stores[0];
-    return { store, stores, select };
-  }, [stores, slug, select]);
+  const exitVisit = useCallback(() => {
+    visitStore(null);
+    router.push("/admin/plateforme");
+  }, [router]);
 
-  if (stores && stores.length === 0) return <>{empty}</>;
+  const own = useMemo(() => (stores ?? []).filter((s) => !s.ownerEmail), [stores]);
+  const value = useMemo<Ctx | null>(() => {
+    if (!stores) return null;
+    const visited = visit ? stores.find((s) => s.slug === visit && s.ownerEmail) : undefined;
+    const store = visited ?? own.find((s) => s.slug === slug) ?? own[0];
+    if (!store) return null;
+    return { store, stores: visited ? [...own, visited] : own, select, exitVisit };
+  }, [stores, own, visit, slug, select, exitVisit]);
+
+  if (stores && !value) return <>{empty}</>;
   if (!value) return <>{fallback}</>;
   return <StoreCtx.Provider value={value}>{children}</StoreCtx.Provider>;
 }
