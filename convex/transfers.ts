@@ -40,3 +40,24 @@ export const moveToStore = internalMutation({
     return moved;
   },
 });
+
+// Plan du 15/12/2026, lancé à la main depuis le tableau de bord Convex (Functions › transfers:runPlan › Run).
+// Sans effet si tout est déjà déplacé.
+import { TRANSFER } from "./transferPlan";
+export const runPlan = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const res: Record<string, number> = {};
+    for (const [table, ids] of Object.entries(TRANSFER.plan)) {
+      for (const raw of ids as readonly string[]) {
+        const id = ctx.db.normalizeId(table as (typeof TABLES)[number], raw);
+        if (!id) continue;
+        const doc = (await ctx.db.get(id)) as { storeId?: string } | null;
+        if (!doc || doc.storeId !== TRANSFER.from) continue;
+        await ctx.db.patch(id, { storeId: TRANSFER.to } as never);
+        res[table] = (res[table] ?? 0) + 1;
+      }
+    }
+    return res;
+  },
+});
