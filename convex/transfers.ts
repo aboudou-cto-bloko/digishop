@@ -41,7 +41,7 @@ export const moveToStore = internalMutation({
   },
 });
 
-// Plan du 15/12/2026, lancé à la main depuis le tableau de bord Convex (Functions › transfers:runPlan › Run).
+// Plan courant (voir transferPlan.ts), lancé à la main depuis le tableau de bord Convex (Functions › transfers:runPlan › Run).
 // Sans effet si tout est déjà déplacé.
 import { TRANSFER } from "./transferPlan";
 export const runPlan = internalMutation({
