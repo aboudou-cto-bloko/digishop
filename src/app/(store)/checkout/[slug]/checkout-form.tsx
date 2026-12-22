@@ -12,6 +12,7 @@ import { effectivePrice, type Promo } from "../../../../../convex/lib/pricing";
 import { useVisitor } from "@/components/store/visitor";
 import { countryFromPhone, countryName, formatMoney, normalizePhone } from "@/lib/geo";
 import { CountryBadge } from "@/components/store/country-badge";
+import { WhatsAppHelp } from "@/components/store/whatsapp-help";
 import { track, sessionKey, type CheckoutError } from "@/lib/track";
 import { captureAttribution, deviceLabel, fbTrack, metaCookies, newEventId, ttTrack, visitorId } from "@/lib/tracking";
 import { cn } from "@/lib/utils";
@@ -94,12 +95,14 @@ export function CheckoutForm({
   legal,
   now,
   base = "",
+  whatsapp,
   onClose,
 }: {
   product: Product;
   legal: { cgv?: string; refund?: string };
   now: number;
   base?: string;
+  whatsapp?: string;
   onClose?: () => void;
 }) {
   const v = useVisitor();
@@ -652,6 +655,11 @@ export function CheckoutForm({
           {total === 0 ? "Aucun paiement requis." : "Paiement sécurisé : Mobile Money ou carte bancaire."}{" "}
           Tes coordonnées servent à ta commande : si le paiement n&apos;aboutit pas, le vendeur peut te recontacter.
         </p>
+        <WhatsAppHelp
+          whatsapp={whatsapp}
+          label={formError ? "Un souci ? Écrivez-nous sur WhatsApp" : "Une question ? Écrivez-nous sur WhatsApp"}
+          message={formError ? `Bonjour, je n'arrive pas à payer « ${product.title} ». Pouvez-vous m'aider ?` : `Bonjour, je voudrais plus d'infos sur « ${product.title} » avant de payer.`}
+        />
         {legal.cgv && (
           <p className="text-center text-xs leading-relaxed text-muted-foreground">
             En validant, tu acceptes nos{" "}

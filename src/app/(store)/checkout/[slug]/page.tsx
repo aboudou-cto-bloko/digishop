@@ -17,9 +17,10 @@ export default async function CheckoutPage({ params, searchParams }: { params: P
   const exists = await fetchQuery(api.checkout.page, { storeId: target._id, slug });
   if (exists && !exists.soldOut) redirect(`${target.base}/p/${slug}?${sp.toString()}`);
   const store = await getStore();
-  const [product, pages] = await Promise.all([
+  const [product, pages, settings] = await Promise.all([
     fetchQuery(api.checkout.page, { storeId: store._id, slug }),
     fetchQuery(api.pages.publicList, { storeId: store._id }),
+    fetchQuery(api.settings.publicSettings, { storeId: store._id }),
   ]);
   if (!product) notFound();
   // Stock épuisé : retour à la fiche produit (le serveur refuse de toute façon la commande)
@@ -28,5 +29,5 @@ export default async function CheckoutPage({ params, searchParams }: { params: P
   const refund = pages.find((p) => p.kind === "remboursement");
   // eslint-disable-next-line react-hooks/purity
   const now = Date.now();
-  return <CheckoutForm product={product} legal={{ cgv: cgv?.slug, refund: refund?.slug }} now={now} base={store.base} />;
+  return <CheckoutForm product={product} legal={{ cgv: cgv?.slug, refund: refund?.slug }} now={now} base={store.base} whatsapp={settings.whatsapp} />;
 }

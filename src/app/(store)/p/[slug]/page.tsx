@@ -57,6 +57,7 @@ export default async function ProductPage({ params }: Props) {
       {checkout && !checkout.soldOut && (
         <CheckoutSheet
           product={checkout}
+          whatsapp={settings.whatsapp}
           legal={{ cgv: pages.find((x) => x.kind === "cgv")?.slug, refund: pages.find((x) => x.kind === "remboursement")?.slug }}
           now={now}
           base={store.base}

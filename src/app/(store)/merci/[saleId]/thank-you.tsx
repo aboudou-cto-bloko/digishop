@@ -11,6 +11,7 @@ import { fbTrack, ttTrack } from "@/lib/tracking";
 import { useStoreBase } from "@/components/store/store-id";
 import { useVisitor } from "@/components/store/visitor";
 import { WhatsAppIcon } from "@/components/shared/whatsapp-icon";
+import { WhatsAppHelp } from "@/components/store/whatsapp-help";
 
 const SITE = process.env.NEXT_PUBLIC_CONVEX_SITE_URL ?? "";
 
@@ -122,6 +123,11 @@ export function ThankYou({ saleId, accessKey, whatsapp, supportEmail }: { saleId
             >
               {retrying ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />} Relancer le paiement
             </button>
+            <WhatsAppHelp
+              whatsapp={whatsapp}
+              label="Un souci ? Écrivez-nous sur WhatsApp"
+              message={`Bonjour, mon paiement pour « ${sale.productTitle} » reste bloqué (commande #${sale.number}). Pouvez-vous m'aider ?`}
+            />
           </div>
         )}
       </Shell>
@@ -149,7 +155,13 @@ export function ThankYou({ saleId, accessKey, whatsapp, supportEmail }: { saleId
           {retrying ? <Loader2 className="size-5 animate-spin" /> : <RefreshCw className="size-5" />} Réessayer le paiement
         </button>
         {retryError && <p className="mt-3 text-center text-sm text-destructive">{retryError}</p>}
-        <Support whatsapp={whatsapp} supportEmail={supportEmail} />
+        <WhatsAppHelp
+          className="mt-3"
+          whatsapp={whatsapp}
+          label="Paiement échoué ? Contactez-nous sur WhatsApp"
+          message={`Bonjour, mon paiement pour « ${sale.productTitle} » n'est pas passé (commande #${sale.number}). Pouvez-vous m'aider ?`}
+        />
+        <Support supportEmail={supportEmail} />
       </Shell>
     );
   }
@@ -423,7 +435,7 @@ function Support({ whatsapp, supportEmail }: { whatsapp?: string; supportEmail?:
           rel="noreferrer"
           className="inline-flex items-center gap-1 font-semibold text-foreground underline underline-offset-4"
         >
-          <WhatsAppIcon className="size-4" /> Écris-nous sur WhatsApp
+          <WhatsAppIcon className="size-4" /> Écrivez-nous sur WhatsApp
         </a>
       )}
       {whatsapp && supportEmail && " ou "}

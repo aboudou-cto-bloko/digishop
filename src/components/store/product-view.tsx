@@ -152,19 +152,17 @@ export function ProductView({
         <PaymentLogos variant="grid" max={8} />
       </div>
 
-      <div className="grid grid-cols-2 gap-2">
-        <ShareButton title={p.title} productId={p._id} className="flex h-11 items-center justify-center gap-2 rounded-xl bg-surface text-sm font-semibold hover:bg-surface/70" />
+      <div className="space-y-2">
+        <ShareButton title={p.title} productId={p._id} className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-surface text-sm font-semibold hover:bg-surface/70" />
         {whatsapp ? (
           <ContactLink
-            href={preview ? undefined : waLink(whatsapp, `Bonjour, j'ai une question sur « ${p.title} ».`)}
+            href={preview ? undefined : waLink(whatsapp, `Bonjour, je voudrais plus d'infos sur « ${p.title} ».`)}
             productId={p._id}
-            className="flex h-11 items-center justify-center gap-2 rounded-xl bg-surface text-sm font-semibold hover:bg-surface/70"
+            className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-surface px-3 py-2 text-center text-sm font-semibold hover:bg-surface/70"
           >
-            <WhatsAppIcon className="size-4" /> Contact
+            <WhatsAppIcon className="size-4 shrink-0" /> Plus d&apos;infos ? Écrivez-nous sur WhatsApp
           </ContactLink>
-        ) : (
-          <span />
-        )}
+        ) : null}
       </div>
 
       <details className="group rounded-2xl bg-surface px-4 [&_summary::-webkit-details-marker]:hidden">
