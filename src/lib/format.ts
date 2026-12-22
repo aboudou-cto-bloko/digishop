@@ -40,7 +40,9 @@ export function initials(name: string): string {
 }
 
 export function waLink(phone: string, text?: string): string {
-  const digits = phone.replace(/\D/g, "");
+  let digits = phone.replace(/\D/g, "").replace(/^00/, "");
+  // Numéro béninois saisi sans indicatif (01 6… ou 01 9…, sans confusion possible avec la Côte d'Ivoire) : wa.me exige le 229
+  if (/^01[69]\d{7}$/.test(digits)) digits = `229${digits}`;
   return `https://wa.me/${digits}${text ? `?text=${encodeURIComponent(text)}` : ""}`;
 }
 
