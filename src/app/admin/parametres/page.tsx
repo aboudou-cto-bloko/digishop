@@ -14,7 +14,7 @@ import { squareImage } from "@/lib/image-prep";
 import { CountryPicker } from "@/components/admin/country-picker";
 import { PushSettings } from "@/components/admin/push-settings";
 import { ExtraPixels, OdinSection } from "@/components/admin/odin-settings";
-import { currencyName } from "@/lib/geo";
+import { allCountries, countryFromPhone, countryFromTimezone, currencyName, normalizePhone } from "@/lib/geo";
 import { cn } from "@/lib/utils";
 import { useStoreQuery, useStoreMutation, useStoreAction } from "@/hooks/use-current-store";
 
@@ -466,10 +466,30 @@ function SupportSection({ s }: { s: Settings }) {
   const { save, saving } = useSave();
   const [whatsapp, setWhatsapp] = useState(s.whatsapp ?? "");
   const [supportEmail, setSupportEmail] = useState(s.supportEmail ?? "");
+  const [country, setCountry] = useState(() => countryFromPhone(s.whatsapp) ?? countryFromTimezone(Intl.DateTimeFormat().resolvedOptions().timeZone) ?? "BJ");
+  // Enregistré avec son indicatif, sinon le bouton WhatsApp des clients n'ouvre pas la bonne discussion.
+  const submit = async () => {
+    const typed = whatsapp.trim().replace(/^00/, "+");
+    const phone = typed ? normalizePhone(typed, country) : null;
+    if (typed && !phone) {
+      toast.error("Numéro WhatsApp invalide : vérifie le pays et le numéro.");
+      return;
+    }
+    if (phone) {
+      setWhatsapp(phone.national);
+      if (phone.country) setCountry(phone.country);
+    }
+    await save({ whatsapp: phone?.e164 ?? "", supportEmail });
+  };
   return (
-    <Section id="support" title="Support client" desc="Affichés sur la page de livraison et dans l'email d'accès, pour qu'un client bloqué te joigne en un clic." onSave={() => save({ whatsapp, supportEmail })} saving={saving}>
-      <Field label="Numéro WhatsApp" help="Format international : +229 01 00 00 00 00">
-        <input value={whatsapp} onChange={(e) => setWhatsapp(e.target.value)} inputMode="tel" placeholder="+229 01 00 00 00 00" className={inputCls} />
+    <Section id="support" title="Support client" desc="Affichés sur la page de livraison et dans l'email d'accès, pour qu'un client bloqué te joigne en un clic." onSave={submit} saving={saving}>
+      <Field label="Pays du numéro WhatsApp">
+        <select value={country} onChange={(e) => setCountry(e.target.value)} className={inputCls}>
+          {allCountries().map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}
+        </select>
+      </Field>
+      <Field label="Numéro WhatsApp" help="L'indicatif du pays est ajouté tout seul à l'enregistrement.">
+        <input value={whatsapp} onChange={(e) => setWhatsapp(e.target.value)} inputMode="tel" placeholder="Ton numéro" className={inputCls} />
       </Field>
       <Field label="Email de support" help="Les clients répondent à l'email d'accès vers cette adresse.">
         <input type="email" value={supportEmail} onChange={(e) => setSupportEmail(e.target.value)} className={inputCls} />
